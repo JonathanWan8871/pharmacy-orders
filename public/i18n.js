@@ -1,0 +1,155 @@
+// Languages. The English text is the key; {0}, {1} are filled in.
+// The pharmacy chooses the language in Settings; Indonesian is the default.
+export const LANGS = { id: "Bahasa Indonesia", en: "English" };
+export const DEFAULT_LANG = "id";
+
+const id = {
+  // shared
+  "No internet connection. Please try again.": "Tidak ada koneksi internet. Silakan coba lagi.",
+  "Something went wrong. Please try again.": "Terjadi kesalahan. Silakan coba lagi.",
+  "Try again": "Coba lagi", "Loading…": "Memuat…", "Opening…": "Membuka…",
+  "medicine": "obat", "supplier": "supplier", "order": "pesanan", "new name": "nama baru",
+  "Box": "Box", "Strip": "Strip", "Bottle": "Botol",
+  // supplier page
+  "Pharmacy": "Apotek",
+  "Send your discounts": "Kirim diskon Anda", "Send your discounts to {0}": "Kirim diskon Anda ke {0}",
+  "This order is closed. Thank you for your help!": "Pesanan ini sudah ditutup. Terima kasih atas bantuannya!",
+  "Hello! Please tap your name.": "Halo! Silakan pilih nama Anda.",
+  "Not in the list? Please ask the pharmacy to add you.": "Nama Anda tidak ada? Silakan minta apotek untuk menambahkan.",
+  "The pharmacy has not added any suppliers yet.": "Apotek belum menambahkan supplier.",
+  "Type medicine name": "Ketik nama obat", "Add": "Tambah",
+  "Please type the medicine name.": "Silakan ketik nama obat.",
+  "Please type the discount: a number from 0 to 100.": "Silakan isi diskon: angka 0 sampai 100.",
+  "Please add a medicine first.": "Silakan tambahkan obat dulu.",
+  "Change": "Ubah", "Change {0}": "Ubah {0}", "Remove": "Hapus", "Remove {0}": "Hapus {0}",
+  "Hello {0}! Look at the photo we sent you. For each medicine you have, type the name and your discount.": "Halo {0}! Silakan lihat foto yang kami kirim. Untuk setiap obat yang tersedia, ketik nama obat dan diskonnya.",
+  "Thank you! We got your list.": "Terima kasih! Daftar Anda sudah kami terima.",
+  "{0} received. You can close this page, or add more below.": "{0} diterima. Anda boleh menutup halaman ini, atau tambah lagi di bawah.",
+  "Take away: {0}": "Dihapus: {0}",
+  "Message to the pharmacy (if any)": "Pesan untuk apotek (jika ada)", "Example: buy 10 free 1": "Contoh: beli 10 gratis 1",
+  "Send {0}": "Kirim {0}", "Send changes": "Kirim perubahan",
+  "Medicine": "Obat", "Discount": "Diskon", "Not {0}?": "Bukan {0}?",
+  // dialogs, setup, login
+  "No, go back": "Tidak, kembali", "Cancel": "Batal", "Close": "Tutup", "Save": "Simpan", "Saved": "Tersimpan",
+  "Start": "Mulai", "Log in": "Masuk", "Log out": "Keluar",
+  "Set up your pharmacy": "Siapkan apotek Anda", "Pharmacy name": "Nama apotek", "Currency sign": "Simbol mata uang",
+  "Choose a password (at least 8 characters)": "Buat kata sandi (minimal 8 karakter)", "Password": "Kata sandi",
+  "Settings": "Pengaturan", "Orders": "Pesanan", "Suppliers": "Supplier", "Medicines": "Obat", "Reports": "Laporan",
+  // orders
+  "today {0}": "hari ini {0}", "Order {0}": "Pesanan {0}", "Start a new order": "Buat pesanan baru",
+  "{0} replied, {1}": "{0} membalas, {1}", "No replies yet": "Belum ada balasan", ", {0} sent": ", {0} terkirim",
+  "Closed": "Ditutup", "Open": "Dibuka",
+  "Tap the button above to get a link you can send to your suppliers.": "Tekan tombol di atas untuk mendapat link yang bisa dikirim ke supplier.",
+  "Hello, please look at the photo of the medicines we need. Tap this link to tell us which ones you have and your discount:\n{0}": "Halo, mohon lihat foto obat yang kami butuhkan. Tekan link ini untuk mengisi obat yang tersedia dan diskonnya:\n{0}",
+  "Copied. Now paste it in WhatsApp.": "Tersalin. Sekarang tempel di WhatsApp.", "Copy the link": "Salin link",
+  "Send your photos in WhatsApp as usual, then send this link.": "Kirim foto lewat WhatsApp seperti biasa, lalu kirim link ini.",
+  "Send link on WhatsApp": "Kirim link lewat WhatsApp", "See what the supplier sees": "Lihat tampilan supplier",
+  "Supplier replies": "Balasan supplier", "Send the link to your suppliers": "Kirim link ke supplier", "Send the link again": "Kirim link lagi",
+  "sent {0}, {1}": "mengirim {0}, {1}", "not yet": "belum membalas",
+  "Add your suppliers first, ": "Tambahkan supplier dulu, ", "so they can tap their name when they open the link.": "supaya mereka bisa memilih namanya saat membuka link.",
+  "Add suppliers": "Tambah supplier", "Messages from suppliers": "Pesan dari supplier",
+  "Please check {0}": "Mohon periksa {0}",
+  "A supplier typed a name that is not in your list. Is it one of yours? We will remember your answer.": "Supplier mengetik nama yang tidak ada di daftar Anda. Apakah ini obat yang sudah ada? Jawaban Anda akan diingat.",
+  "How many {0}": "Jumlah {0}", "How many": "Jumlah", "Less": "Kurang", "More": "Tambah", "Unit": "Satuan", "Price for 1": "Harga satuan", "optional": "opsional",
+  "{0} after discount": "{0} setelah diskon", "Best is {0}% from {1}": "Terbaik {0}% dari {1}", "Others: {0}": "Lainnya: {0}",
+  "{0} moved to {1}": "{0} dipindah ke {1}", "Buy from {0}": "Beli dari {0}",
+  "Put how many you need first.": "Isi jumlah yang dibutuhkan dulu.",
+  "Send order to {0}": "Kirim pesanan ke {0}", "Total {0}": "Total {0}", "A supplier": "Supplier", "{0} sent discounts": "{0} mengirim diskon",
+  "Hello {0},\n\nWe would like to order:\n\n": "Halo {0},\n\nKami ingin memesan:\n\n",
+  "{0}% discount": "diskon {0}%", "\n\nPlease confirm. Thank you.\n": "\n\nMohon konfirmasinya. Terima kasih.\n",
+  "Message": "Pesan", "Open WhatsApp": "Buka WhatsApp", "Order for {0}": "Pesanan untuk {0}",
+  "The order is saved. Now copy this message and send it to {0}.": "Pesanan sudah disimpan. Sekarang salin pesan ini dan kirim ke {0}.",
+  "Press and hold the message to copy it.": "Tekan dan tahan pesan untuk menyalinnya.", "Copy message": "Salin pesan",
+  "Cancel this order?": "Batalkan pesanan ini?",
+  "The medicines go back to the list. If you already sent the message, please tell {0} too.": "Obat akan kembali ke daftar. Jika pesan sudah terkirim, mohon beri tahu {0} juga.",
+  "Yes, cancel it": "Ya, batalkan", "Cancel order": "Batalkan pesanan", "Show message": "Lihat pesan", "Already ordered": "Sudah dipesan",
+  "All discounts": "Semua diskon", "none": "tidak ada", "Best discounts": "Diskon terbaik", "Best only": "Terbaik", "Compare all": "Bandingkan semua",
+  "Close this order?": "Tutup pesanan ini?",
+  "Suppliers can no longer send discounts with this link. You can open it again later.": "Supplier tidak bisa lagi mengirim diskon lewat link ini. Anda bisa membukanya lagi nanti.",
+  "Yes, close it": "Ya, tutup", "Open this order again": "Buka lagi pesanan ini", "Close this order": "Tutup pesanan ini",
+  "‹ All orders": "‹ Semua pesanan", "Rename": "Ganti nama", "Change the name": "Ganti nama", "Name": "Nama",
+  "Each medicine is under the supplier with the best discount. Put how many you need, then send.": "Setiap obat ada di bawah supplier dengan diskon terbaik. Isi jumlahnya, lalu kirim.",
+  "Everything here is ordered.": "Semua obat di sini sudah dipesan.",
+  "The best discounts will appear here when suppliers reply. This page updates by itself.": "Diskon terbaik akan muncul di sini setelah supplier membalas. Halaman ini diperbarui otomatis.",
+  "Same medicine?": "Obat yang sama?",
+  "“{0}” is the same as “{1}”. Please make sure the strength is the same too.": "“{0}” sama dengan “{1}”. Pastikan dosisnya juga sama.",
+  "Yes, same medicine": "Ya, obat yang sama", "Type to search your list": "Ketik untuk mencari di daftar", "Search your list": "Cari di daftar",
+  "No, add as a new medicine": "Bukan, tambah sebagai obat baru", "Same as {0}": "Sama dengan {0}", "Find in my list": "Cari di daftar saya",
+  // suppliers, medicines, settings
+  "Change supplier": "Ubah supplier", "Add a supplier": "Tambah supplier", "WhatsApp number": "Nomor WhatsApp",
+  "optional, with country code": "opsional, dengan kode negara", "Remove {0}?": "Hapus {0}?",
+  "They will no longer be in the list for new orders. Old records stay in your reports.": "Supplier ini tidak akan muncul lagi di pesanan baru. Catatan lama tetap ada di laporan.",
+  "Yes, remove": "Ya, hapus", "Remove this supplier": "Hapus supplier ini",
+  "Suppliers tap their name from this list when they open your link.": "Supplier memilih namanya dari daftar ini saat membuka link Anda.",
+  "Add medicines": "Tambah obat",
+  "One medicine on each line, with the strength. You can paste a whole column from Excel.": "Satu obat per baris, lengkap dengan dosisnya. Anda bisa menempel satu kolom dari Excel.",
+  "{0} added": "{0} ditambahkan", ", {0} already in the list": ", {0} sudah ada di daftar",
+  "Change medicine": "Ubah obat", "Name and strength": "Nama dan dosis", "Other names suppliers use": "Nama lain yang dipakai supplier", "one on each line": "satu per baris",
+  "Suppliers will no longer see it as a suggestion. Old records stay in your reports.": "Obat ini tidak akan muncul lagi sebagai saran. Catatan lama tetap ada di laporan.",
+  "Remove this medicine": "Hapus obat ini", "Search": "Cari", "Search medicines": "Cari obat", "Also: {0}": "Juga: {0}", "Nothing found.": "Tidak ditemukan.",
+  "Showing 60 of {0}. Type above to find the others.": "Menampilkan 60 dari {0}. Ketik di atas untuk mencari yang lain.",
+  "Start with {0} common medicines": "Mulai dengan {0} obat umum",
+  "These names appear as suggestions while a supplier is typing.": "Nama-nama ini muncul sebagai saran saat supplier mengetik.", "Your list ({0})": "Daftar Anda ({0})",
+  "Password changed": "Kata sandi diganti", "Change password": "Ganti kata sandi", "Current password": "Kata sandi sekarang", "New password (at least 8 characters)": "Kata sandi baru (minimal 8 karakter)",
+  "Units": "Satuan", "Language": "Bahasa",
+  // reports
+  "This month": "Bulan ini", "3 months": "3 bulan", "1 year": "1 tahun", "All": "Semua",
+  "Nothing here for this period yet. Reports fill up as suppliers reply and you send orders.": "Belum ada data untuk periode ini. Laporan akan terisi saat supplier membalas dan pesanan dikirim.",
+  "All medicines": "Semua obat", "Best of all suppliers": "Terbaik dari semua supplier",
+  "{0}: average discount for all medicines": "{0}: rata-rata diskon semua obat", "{0}: discount for {1}": "{0}: diskon {1}",
+  "Best discount for {0}": "Diskon terbaik untuk {0}", "Average best discount for all medicines": "Rata-rata diskon terbaik semua obat",
+  "No discounts for this choice.": "Tidak ada diskon untuk pilihan ini.", "Show as a table": "Lihat sebagai tabel", "Order": "Pesanan", "Supplier": "Supplier", "various": "beberapa",
+  "Date": "Tanggal", "Quantity": "Jumlah", "Discount %": "Diskon %", "Total after discount": "Total setelah diskon",
+  "Download for Excel": "Unduh untuk Excel", "purchases": "pembelian", "Total paid": "Total dibayar", "Show all {0}": "Lihat semua {0}",
+  "Saved by discounts": "Hemat dari diskon", "Average discount bought at": "Rata-rata diskon pembelian", "Orders sent": "Pesanan terkirim",
+  "{0} of {1} items have no price filled in, so they are not in the totals.": "{0} dari {1} item belum diisi harganya, jadi tidak masuk dalam total.",
+  "Discount trend": "Tren diskon", "Average discount offered": "Rata-rata diskon yang ditawarkan", "Replied": "Membalas", "Had the best discount": "Diskon terbaik", "{0} of {1}": "{0} dari {1}",
+  "Medicines bought": "Obat yang dibeli", "Bought": "Jumlah", "Last time": "Terakhir", "Highest discount": "Diskon tertinggi", "Everything you bought": "Semua pembelian", "Print": "Cetak",
+  // messages from the server
+  "Bad request.": "Permintaan tidak valid.", "Not allowed.": "Tidak diizinkan.", "Not found.": "Tidak ditemukan.", "That is too much to send at once.": "Data yang dikirim terlalu banyak.",
+  "Please check the price.": "Mohon periksa harganya.", "Please check how many you need.": "Mohon periksa jumlahnya.", "Please check the discount.": "Mohon periksa diskonnya.", "Please check your entry.": "Mohon periksa isian Anda.",
+  "Please check the discount for {0}.": "Mohon periksa diskon untuk {0}.",
+  "Please type the pharmacy name.": "Silakan isi nama apotek.", "The password needs at least 8 characters.": "Kata sandi minimal 8 karakter.",
+  "This link does not work. Please ask the pharmacy for a new link.": "Link ini tidak berlaku. Silakan minta link baru ke apotek.",
+  "This order is already closed. Please contact the pharmacy.": "Pesanan ini sudah ditutup. Silakan hubungi apotek.",
+  "Please choose your name again.": "Silakan pilih nama Anda lagi.", "Please add at least one medicine.": "Silakan tambahkan minimal satu obat.", "One medicine has no name.": "Ada obat yang belum diberi nama.",
+  "That order was not found.": "Pesanan tidak ditemukan.", "The same medicine is in the order twice.": "Ada obat yang sama dua kali dalam pesanan.", "Please choose a unit.": "Silakan pilih satuan.",
+  "Something changed: a discount was updated or already ordered. Please check the list and try again.": "Ada perubahan: diskon diperbarui atau obat sudah dipesan. Mohon periksa daftar dan coba lagi.",
+  "Please choose a different medicine.": "Silakan pilih obat lain.", "That medicine was not found.": "Obat tidak ditemukan.", "\"{0}\" is already used by another medicine.": "\"{0}\" sudah dipakai obat lain.",
+  "Please type the supplier's name.": "Silakan isi nama supplier.", "Start the phone number with the country code, for example 62 for Indonesia.": "Awali nomor telepon dengan kode negara, misalnya 62 untuk Indonesia.",
+  "Please type a name.": "Silakan isi nama.", "{0} is already in your list.": "{0} sudah ada di daftar.",
+  "The name {0} is already used. If that supplier was removed, add them again instead.": "Nama {0} sudah dipakai. Jika supplier itu sudah dihapus, silakan tambahkan lagi.",
+  "Please type at least one medicine name.": "Silakan isi minimal satu nama obat.", "Please check the dates.": "Mohon periksa tanggalnya.", "The current password is not right.": "Kata sandi sekarang salah.",
+  "This is already set up. Please log in.": "Aplikasi sudah disiapkan. Silakan masuk.", "Too many tries. Please wait 15 minutes.": "Terlalu banyak percobaan. Silakan tunggu 15 menit.",
+  "That password is not right. Please try again.": "Kata sandi salah. Silakan coba lagi.", "Please log in again.": "Silakan masuk lagi.",
+};
+export const DICT = { id };
+
+export const tr = (lang, key, ...args) => (DICT[lang]?.[key] ?? key).replace(/\{(\d)\}/g, (_, i) => args[i]);
+
+// The browser pages show one language at a time.
+let current = DEFAULT_LANG;
+export function setLang(l) {
+  current = LANGS[l] ? l : DEFAULT_LANG;
+  document.documentElement.lang = current;
+}
+export const t = (key, ...args) => tr(current, key, ...args);
+export const locale = () => (current === "id" ? "id-ID" : "en-GB");
+export const count = (n, one) => `${n} ${t(one)}${current === "en" && n !== 1 ? "s" : ""}`;
+export const units = (n, u) => `${n} ${t(u).toLowerCase()}` + (current === "en" && n !== 1 ? (/(x|s|ch|sh)$/i.test(u) ? "es" : "s") : "");
+export const fmtDate = (ms, o = { day: "numeric", month: "short", year: "numeric" }) => new Date(ms).toLocaleDateString(locale(), o);
+
+// Rupiah has no cents, and "12.500" means twelve thousand five hundred.
+const whole = (cur) => /^(rp|idr)\.?$/i.test(cur);
+export const fmtPrice = (cents, cur) => {
+  const d = whole(cur) ? 0 : 2;
+  return (cents / 100).toLocaleString(d ? "en" : "id-ID", { minimumFractionDigits: d, maximumFractionDigits: d });
+};
+export const money = (cents, cur) => (cur ? cur + " " : "") + fmtPrice(cents, cur);
+// Returns cents, or null when it is empty or not a price.
+export function parsePrice(text, cur) {
+  const s = String(text).trim();
+  if (whole(cur)) return /^(\d{1,10}|\d{1,3}(\.\d{3})+)$/.test(s) && s.length < 14 ? +s.replaceAll(".", "") * 100 : null;
+  const v = s.replace(",", ".");
+  return /^\d{1,8}(\.\d{0,2})?$/.test(v) ? Math.round(+v * 100) : null;
+}

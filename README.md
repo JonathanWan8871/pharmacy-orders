@@ -20,6 +20,8 @@ Or from a computer with Node.js 22: `npm install`, then `npx wrangler login`, th
 
 ## Good to know
 
+- The app is in Indonesian. Change it to English in **Settings (Pengaturan) > Language (Bahasa)**.
+- With `Rp` as the currency sign, `12.500` means twelve thousand five hundred.
 - The price is optional. Reports only include money for items with a price. It is the normal price for one box/strip/bottle, before discount, and is remembered for next time.
 - If two suppliers give the same discount, the one who replied first is shown. Tap **Others** to choose someone else.
 - Anyone with an order's link can pick any supplier name, but cannot see anyone's discounts. Each order has its own link; close the order to switch the link off.

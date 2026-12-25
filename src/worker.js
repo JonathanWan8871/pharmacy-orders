@@ -1,13 +1,14 @@
 import { SCHEMA } from "./schema.js";
+import { tr, LANGS, DEFAULT_LANG } from "../public/i18n.js";
 import { nameKey, cleanName } from "../public/names.js";
 
 // Lists are passed to SQL as one JSON value (json_each) so that a long list is
 // still one query: Cloudflare's free plan limits queries and values per request.
 
 class Oops extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, ...args) { super(message); this.status = status; this.args = args; }
 }
-const bad = (m) => { throw new Oops(400, m); };
+const bad = (m, ...args) => { throw new Oops(400, m, ...args); };
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
     status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
@@ -46,8 +47,9 @@ async function passwordOk(pw, stored) {
 }
 
 const int = (v, min, max, what) =>
-  Number.isInteger(v) && v >= min && v <= max ? v : bad(`Please check ${what}.`);
-const price = (v) => (v == null ? null : int(v, 0, 1e9, "the price"));
+  Number.isInteger(v) && v >= min && v <= max ? v : bad(what || "Please check your entry.");
+const pct = (v, name) => (Number.isInteger(v) && v >= 0 && v <= 100 ? v : bad("Please check the discount for {0}.", name));
+const price = (v) => (v == null ? null : int(v, 0, 1e13, "Please check the price."));
 
 async function body(req) {
   if (!(req.headers.get("content-type") || "").includes("application/json")) bad("Bad request.");
@@ -65,6 +67,7 @@ async function getSettings(db) {
   const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   return {
     pw: s.pw, name: s.name ?? DEFAULTS.name, currency: s.currency ?? DEFAULTS.currency,
+    lang: LANGS[s.lang] ? s.lang : DEFAULT_LANG,
     units: s.units ? JSON.parse(s.units) : DEFAULTS.units,
   };
 }
@@ -75,8 +78,9 @@ function settingsWrites(db, b) {
   const out = [];
   if (b.name !== undefined) out.push(setSetting(db, "name", cleanName(b.name) || bad("Please type the pharmacy name.")));
   if (b.currency !== undefined) out.push(setSetting(db, "currency", cleanName(b.currency).slice(0, 6)));
+  if (b.lang !== undefined) out.push(setSetting(db, "lang", LANGS[b.lang] ? b.lang : bad("Please check your entry.")));
   if (b.units !== undefined) {
-    if (!Array.isArray(b.units)) bad("Please check the units.");
+    if (!Array.isArray(b.units)) bad("Please check your entry.");
     const units = [...new Set(b.units.map((u) => cleanName(u).slice(0, 20)).filter(Boolean))].slice(0, 20);
     out.push(setSetting(db, "units", JSON.stringify(units.length ? units : DEFAULTS.units)));
   }
@@ -110,7 +114,7 @@ async function supplierApi(req, db, code) {
 
   if (req.method === "GET") {
     const s = await getSettings(db);
-    if (round.closed) return json({ pharmacy: s.name, title: round.title, closed: true });
+    if (round.closed) return json({ lang: s.lang, pharmacy: s.name, title: round.title, closed: true });
     // Never send other suppliers' discounts here: everyone with the link can read this.
     const [suppliers, medicines, aliases] = await Promise.all([
       all(db.prepare(`SELECT id, name FROM suppliers WHERE active=1 ORDER BY name COLLATE NOCASE`)),
@@ -119,7 +123,7 @@ async function supplierApi(req, db, code) {
     ]);
     const byId = new Map(medicines.map((m) => [m.id, { name: m.name }]));
     for (const a of aliases) { const m = byId.get(a.medicine_id); if (m) (m.other ||= []).push(a.name); }
-    return json({ pharmacy: s.name, title: round.title, closed: false, suppliers, medicines: [...byId.values()] });
+    return json({ lang: s.lang, pharmacy: s.name, title: round.title, closed: false, suppliers, medicines: [...byId.values()] });
   }
   if (req.method !== "POST") throw new Oops(405, "Not allowed.");
 
@@ -128,14 +132,14 @@ async function supplierApi(req, db, code) {
   const sup = Number.isInteger(b.supplier_id) &&
     (await db.prepare(`SELECT id FROM suppliers WHERE id=? AND active=1`).bind(b.supplier_id).first());
   if (!sup) bad("Please choose your name again.");
-  if (!Array.isArray(b.lines) || b.lines.length > 500) bad("Please add your medicines.");
+  if (!Array.isArray(b.lines) || b.lines.length > 500) bad("Please add at least one medicine.");
 
   const lines = new Map();
   for (const l of b.lines) {
     const name = cleanName(l?.name), k = nameKey(name);
     if (!k) bad("One medicine has no name.");
     lines.delete(k);
-    lines.set(k, { k, name, p: int(l.percent, 0, 100, `the discount for ${name}`) });
+    lines.set(k, { k, name, p: pct(l.percent, name) });
   }
   const removed = (Array.isArray(b.removed) ? b.removed.slice(0, 500) : []).map(nameKey).filter((k) => k && !lines.has(k));
   if (!lines.size && !removed.length) bad("Please add at least one medicine.");
@@ -202,15 +206,15 @@ async function roundDetail(db, id) {
 }
 
 async function placeOrder(db, roundId, b) {
-  int(b.supplier_id, 1, 1e12, "the supplier");
-  if (!Array.isArray(b.lines) || !b.lines.length || b.lines.length > 500) bad("Please put how many you need first.");
+  int(b.supplier_id, 1, 1e12);
+  if (!Array.isArray(b.lines) || !b.lines.length || b.lines.length > 500) bad("Put how many you need first.");
   const seen = new Set();
   const lines = b.lines.map((l) => {
-    const m = int(l?.medicine_id, 1, 1e12, "the medicine");
+    const m = int(l?.medicine_id, 1, 1e12);
     if (seen.has(m)) bad("The same medicine is in the order twice.");
     seen.add(m);
-    return { m, q: int(l.qty, 1, 100000, "how many you need"), u: cleanName(l.unit).slice(0, 20) || bad("Please choose box, strip or bottle."),
-      c: price(l.price_cents), p: int(l.percent, 0, 100, "the discount") };
+    return { m, q: int(l.qty, 1, 100000, "Please check how many you need."), u: cleanName(l.unit).slice(0, 20) || bad("Please choose a unit."),
+      c: price(l.price_cents), p: int(l.percent, 0, 100, "Please check the discount.") };
   });
   const L = JSON.stringify(lines), token = randomHex(12);
   // The order is only written if every discount is still what the boss saw,
@@ -262,7 +266,7 @@ async function saveMedicine(db, id, b) {
   const O = JSON.stringify(other), K = JSON.stringify([key, ...other.map((o) => o.k)]);
   const clash = await db.prepare(`SELECT name FROM medicines WHERE id<>?1 AND key IN (SELECT value FROM json_each(?2))
     UNION SELECT name FROM aliases WHERE medicine_id<>?1 AND key IN (SELECT value FROM json_each(?2)) LIMIT 1`).bind(id, K).first();
-  if (clash) throw new Oops(409, `"${clash.name}" is already used by another medicine.`);
+  if (clash) throw new Oops(409, '"{0}" is already used by another medicine.', clash.name);
   await db.batch([
     db.prepare(`UPDATE medicines SET name=?, key=?, status='ok' WHERE id=?`).bind(name, key, id),
     db.prepare(`DELETE FROM aliases WHERE medicine_id=?`).bind(id),
@@ -273,7 +277,7 @@ async function saveMedicine(db, id, b) {
 const supplierFields = (b) => {
   const name = cleanName(b.name), phone = String(b.phone ?? "").replace(/\D/g, "").slice(0, 15);
   if (!nameKey(name)) bad("Please type the supplier's name.");
-  if (phone.startsWith("0")) bad("Start the phone number with the country code, for example 60 for Malaysia.");
+  if (phone.startsWith("0")) bad("Start the phone number with the country code, for example 62 for Indonesia.");
   return { name, key: nameKey(name), phone };
 };
 
@@ -323,8 +327,8 @@ async function adminApi(req, db, path) {
       const b = await body(req);
       await db.prepare(`INSERT INTO picks(round_id,medicine_id,supplier_id,qty,unit,price_cents) VALUES(?1,?2,?3,?4,?5,?6)
         ON CONFLICT(round_id,medicine_id) DO UPDATE SET supplier_id=?3, qty=?4, unit=?5, price_cents=?6`)
-        .bind(id, int(b.medicine_id, 1, 1e12, "the medicine"), b.supplier_id == null ? null : int(b.supplier_id, 1, 1e12, "the supplier"),
-          int(b.qty, 0, 100000, "how many you need"), cleanName(b.unit).slice(0, 20), price(b.price_cents)).run();
+        .bind(id, int(b.medicine_id, 1, 1e12), b.supplier_id == null ? null : int(b.supplier_id, 1, 1e12),
+          int(b.qty, 0, 100000, "Please check how many you need."), cleanName(b.unit).slice(0, 20), price(b.price_cents)).run();
       return json({ ok: true });
     }
     case "POST rounds/:id/orders": return placeOrder(db, id, await body(req));
@@ -338,13 +342,13 @@ async function adminApi(req, db, path) {
       // Adding a removed supplier again brings back their history.
       const r = await db.prepare(`INSERT INTO suppliers(name,key,phone) VALUES(?1,?2,?3)
         ON CONFLICT(key) DO UPDATE SET active=1, name=?1, phone=?3 WHERE active=0 RETURNING id`).bind(s.name, s.key, s.phone).first();
-      if (!r) throw new Oops(409, `${s.name} is already in your list.`);
+      if (!r) throw new Oops(409, "{0} is already in your list.", s.name);
       return json(r);
     }
     case "PATCH suppliers/:id": {
       const s = supplierFields(await body(req));
       if (await db.prepare(`SELECT 1 x FROM suppliers WHERE key=? AND id<>?`).bind(s.key, id).first())
-        throw new Oops(409, `The name ${s.name} is already used. If that supplier was removed, add them again instead.`);
+        throw new Oops(409, "The name {0} is already used. If that supplier was removed, add them again instead.", s.name);
       await db.prepare(`UPDATE suppliers SET name=?, key=?, phone=? WHERE id=?`).bind(s.name, s.key, s.phone, id).run();
       return json({ ok: true });
     }
@@ -369,7 +373,7 @@ async function adminApi(req, db, path) {
       await db.prepare(`UPDATE medicines SET status='ok' WHERE id=?`).bind(id).run();
       return json({ ok: true });
     case "POST medicines/:id/merge":
-      await mergeMedicine(db, id, int((await body(req)).into, 1, 1e12, "the medicine"));
+      await mergeMedicine(db, id, int((await body(req)).into, 1, 1e12));
       return json({ ok: true });
     case "DELETE medicines/:id":
       await db.batch([
@@ -415,9 +419,9 @@ export async function handleApi(req, env, auth = cookieAuth) {
 
     if (path === "state" && req.method === "GET") {
       const [s, inn] = await Promise.all([getSettings(db), auth(req, db)]);
-      if (!s.pw) return json({ setup: true });
-      if (!inn) return json({ login: true, name: s.name });
-      return json({ name: s.name, currency: s.currency, units: s.units });
+      if (!s.pw) return json({ setup: true, lang: s.lang });
+      if (!inn) return json({ login: true, lang: s.lang, name: s.name });
+      return json({ lang: s.lang, name: s.name, currency: s.currency, units: s.units });
     }
     if (path === "setup" && req.method === "POST") {
       const b = await body(req);
@@ -451,9 +455,12 @@ export async function handleApi(req, env, auth = cookieAuth) {
     }
     return await adminApi(req, db, path);
   } catch (e) {
-    if (e instanceof Oops) return json({ error: e.message }, e.status);
-    console.error(e);
-    return json({ error: "Something went wrong. Please try again." }, 500);
+    const known = e instanceof Oops;
+    if (!known) console.error(e);
+    let lang = DEFAULT_LANG;
+    try { lang = (await getSettings(db)).lang; } catch {}
+    return known ? json({ error: tr(lang, e.message, ...e.args) }, e.status)
+      : json({ error: tr(lang, "Something went wrong. Please try again.") }, 500);
   }
 }
 

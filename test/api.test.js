@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { handleApi } from "../src/worker.js";
+import { readFileSync } from "node:fs";
+import { DICT, parsePrice, fmtPrice } from "../public/i18n.js";
 import { searchNames, similarNames } from "../public/names.js";
 
 // Just enough of Cloudflare's D1 interface, on Node's built-in SQLite.
@@ -49,7 +51,7 @@ test("the whole flow", async () => {
   // the public link gives names only, never discounts, phones or other rounds
   const saved = cookie; cookie = "";
   const pub = await call("GET", link);
-  assert.deepEqual(Object.keys(pub).sort(), ["closed", "medicines", "pharmacy", "status", "suppliers", "title"]);
+  assert.deepEqual(Object.keys(pub).sort(), ["closed", "lang", "medicines", "pharmacy", "status", "suppliers", "title"]);
   assert.deepEqual(pub.suppliers, [{ id: ali, name: "Ali" }, { id: peter, name: "Peter" }]);
   assert.equal((await call("GET", "s/aaaaaaaaaa")).status, 404);
   for (const percent of [101, -1, 1.5, "10", null]) assert.equal((await call("POST", link, { supplier_id: peter, lines: [{ name: "A", percent }] })).status, 400);
@@ -126,6 +128,37 @@ test("login is protected", async () => {
   for (let i = 0; i < 10; i++) assert.equal((await call("POST", "login", { password: "nope" })).status, 403);
   assert.equal((await call("POST", "login", { password: "long enough" })).status, 429);
   assert.equal((await call("POST", "login", { password: "long enough" }, { "cf-connecting-ip": "2.2.2.2" })).status, 200);
+});
+
+test("every text has an Indonesian translation", () => {
+  const files = ["common", "admin", "supplier", "reports"].map((f) => readFileSync(`public/${f}.js`, "utf8")).join("\n");
+  const server = readFileSync("src/worker.js", "utf8");
+  const text = `"((?:[^"\\\\]|\\\\.)*)"`;
+  const found = [...files.matchAll(new RegExp(`\\bt\\(${text}`, "g")), ...files.matchAll(new RegExp(`count\\([^"()]*, ${text}`, "g")),
+    ...server.matchAll(new RegExp(`(?:bad\\(|Oops\\(\\d+, )${text}`, "g"))].map((m) => JSON.parse(`"${m[1]}"`));
+  // table headings and tabs are translated when drawn
+  for (const m of files.matchAll(/table\(\[([^\]]*)\]/g)) for (const x of m[1].matchAll(/"([^"]*)"/g)) found.push(x[1].replace("#", ""));
+  assert.ok(found.length > 150);
+  assert.deepEqual([...new Set(found)].filter((k) => !(k in DICT.id)), []);
+});
+
+test("Rupiah and other prices", () => {
+  assert.equal(parsePrice("12.500", "Rp"), 1250000);
+  assert.equal(parsePrice("12500", "Rp"), 1250000);
+  assert.equal(parsePrice("1.250.000", "Rp"), 125000000);
+  for (const x of ["12.50", "12,5", "", "abc", "1.2500"]) assert.equal(parsePrice(x, "Rp"), null, x);
+  assert.equal(parsePrice("12.50", "RM"), 1250);
+  assert.equal(fmtPrice(1250000, "Rp"), "12.500");
+});
+
+test("language", async () => {
+  cookie = "";
+  await call("POST", "login", { password: "long enough" }, { "cf-connecting-ip": "3.3.3.3" });
+  assert.equal((await call("GET", "state")).lang, "id");
+  assert.equal((await call("POST", "suppliers", { name: "Peter" })).error, "Peter sudah ada di daftar.");
+  await call("PATCH", "settings", { lang: "en" });
+  assert.equal((await call("POST", "suppliers", { name: "Peter" })).error, "Peter is already in your list.");
+  assert.equal((await call("PATCH", "settings", { lang: "xx" })).status, 400);
 });
 
 test("name matching", () => {

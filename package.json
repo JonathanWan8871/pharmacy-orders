@@ -11,7 +11,7 @@
     "demo": "node demo/build.js"
   },
   "devDependencies": {
-    "@fontsource/atkinson-hyperlegible": "^6.0.0",
+    "@fontsource-variable/plus-jakarta-sans": "^6.0.0",
     "esbuild": "^0.28.2",
     "sql.js": "^1.17.0",
     "wrangler": "^4.177.0"

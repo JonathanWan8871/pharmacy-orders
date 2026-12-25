@@ -1,9 +1,9 @@
 import { h, busy } from "./common.js";
+import { t, units, fmtDate, locale } from "./i18n.js";
 
 const DAY = 86400000;
-const date = (ms, o = { day: "numeric", month: "short", year: "numeric" }) => new Date(ms).toLocaleDateString("en-GB", o);
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
-const pc = (n) => (n == null ? "-" : (Math.round(n * 10) / 10) + "%");
+const pc = (n) => (n == null ? "-" : (Math.round(n * 10) / 10).toLocaleString(locale()) + "%");
 // (Map.groupBy is missing on older phones)
 const groupBy = (a, f) => a.reduce((m, x) => m.set(f(x), [...(m.get(f(x)) || []), x]), new Map());
 let period = "3m"; // remembered while the page is open
@@ -30,14 +30,14 @@ export async function reportsPage(el, { api, money, demo }) {
   const best = new Map();
   for (const o of d.offers) { const k = o.round_id + ":" + o.medicine_id; best.set(k, Math.max(best.get(k) ?? -1, o.percent)); }
 
-  const seg = h("div.seg.noprint", null, PERIODS.map(([k, t]) => h("button", { "aria-pressed": String(k === period), onclick: () => { period = k; reportsPage(el, { api, money, demo }).catch(() => {}); } }, t)));
-  const head = [h("h1", null, "Reports"), h("div", null, seg)];
-  if (!d.offers.length && !d.lines.length) return el.replaceChildren(...head, h("p", null, "Nothing here for this period yet. Reports fill up as suppliers reply and you send orders."));
+  const seg = h("div.seg.noprint", null, PERIODS.map(([k, label]) => h("button", { "aria-pressed": String(k === period), onclick: () => { period = k; reportsPage(el, { api, money, demo }).catch(() => {}); } }, t(label))));
+  const head = [h("h1", null, t("Reports")), h("div", null, seg)];
+  if (!d.offers.length && !d.lines.length) return el.replaceChildren(...head, h("p", null, t("Nothing here for this period yet. Reports fill up as suppliers reply and you send orders.")));
 
   // ---- discount trend: one line, chosen by medicine and supplier ----
-  const pickMed = h("select", { id: "r-med" }, h("option", { value: "" }, "All medicines"),
+  const pickMed = h("select", { id: "r-med" }, h("option", { value: "" }, t("All medicines")),
     [...new Set(d.offers.map((o) => o.medicine_id))].sort((a, b) => medName.get(a).localeCompare(medName.get(b))).map((m) => h("option", { value: m }, medName.get(m))));
-  const pickSup = h("select", { id: "r-sup" }, h("option", { value: "" }, "Best of all suppliers"),
+  const pickSup = h("select", { id: "r-sup" }, h("option", { value: "" }, t("Best of all suppliers")),
     [...new Set(d.offers.map((o) => o.supplier_id))].sort((a, b) => supName.get(a).localeCompare(supName.get(b))).map((s) => h("option", { value: s }, supName.get(s))));
   const chartBox = h("div");
   function drawTrend() {
@@ -49,10 +49,11 @@ export async function reportsPage(el, { api, money, demo }) {
       const who = m && !s ? offers.filter((o) => o.percent === v).map((o) => supName.get(o.supplier_id)).join(", ") : "";
       points.push({ x: r.created, y: v, title: r.title, who });
     }
-    const what = `${s ? supName.get(s) + "'s" + (m ? "" : " average") : m ? "Best" : "Average best"} discount for ${m ? medName.get(m) : "all medicines"}`;
-    chartBox.replaceChildren(h("p", null, h("b", null, what)), points.length ? lineChart(points, what) : h("p", null, "No discounts for this choice."),
-      points.length > 0 && h("details", null, h("summary", null, "Show as a table"), h("div.scroll", null, h("table", null, h("thead", null, h("tr", null, h("th", null, "Order"), h("th.num", null, "Discount"), h("th", null, "Supplier"))),
-        h("tbody", null, points.map((p) => h("tr", null, h("td", null, p.title), h("td.num", null, pc(p.y)), h("td", null, p.who || (s ? supName.get(s) : "various")))))))) || "");
+    const what = s ? (m ? t("{0}: discount for {1}", supName.get(s), medName.get(m)) : t("{0}: average discount for all medicines", supName.get(s)))
+      : m ? t("Best discount for {0}", medName.get(m)) : t("Average best discount for all medicines");
+    chartBox.replaceChildren(h("p", null, h("b", null, what)), points.length ? lineChart(points, what) : h("p", null, t("No discounts for this choice.")),
+      points.length > 0 && h("details", null, h("summary", null, t("Show as a table")), h("div.scroll", null, h("table", null, h("thead", null, h("tr", null, h("th", null, t("Order")), h("th.num", null, t("Discount")), h("th", null, t("Supplier")))),
+        h("tbody", null, points.map((p) => h("tr", null, h("td", null, p.title), h("td.num", null, pc(p.y)), h("td", null, p.who || (s ? supName.get(s) : t("various"))))))))) || "");
   }
   pickMed.addEventListener("change", drawTrend); pickSup.addEventListener("change", drawTrend);
 
@@ -68,51 +69,51 @@ export async function reportsPage(el, { api, money, demo }) {
   // ---- medicines bought ----
   const meds = [...groupBy(d.lines, (l) => l.medicine_id)].map(([m, ls]) => ({
     name: medName.get(m), last: ls[0], times: ls.length,
-    qty: [...groupBy(ls, (l) => l.unit)].map(([u, x]) => `${sum(x, (l) => l.qty)} ${u.toLowerCase()}`).join(", "),
+    qty: [...groupBy(ls, (l) => t(l.unit))].map(([u, x]) => units(sum(x, (l) => l.qty), u)).join(", "),
     spent: ls.some((l) => l.price_cents != null) ? sum(ls.filter((l) => l.price_cents != null), paid) : null,
     top: ls.reduce((a, b) => (b.percent > a.percent ? b : a)),
   })).sort((a, b) => (b.spent ?? -1) - (a.spent ?? -1) || a.name.localeCompare(b.name));
 
-  const table = (heads, rows) => h("div.scroll", null, h("table", null, h("thead", null, h("tr", null, heads.map((t) => h(t[0] === "#" ? "th.num" : "th", null, t.replace("#", ""))))),
+  const table = (heads, rows) => h("div.scroll", null, h("table", null, h("thead", null, h("tr", null, heads.map((x) => h(x[0] === "#" ? "th.num" : "th", null, t(x.replace("#", "")))))),
     h("tbody", null, rows.map((r) => h("tr", null, r.map((c, i) => h(heads[i][0] === "#" ? "td.num" : "td", null, c)))))));
 
   const csvBtn = h("button", { onclick: () => busy(csvBtn, async () => {
     const cell = (v) => { let s = String(v ?? ""); if (/^[=+\-@\t]/.test(s)) s = "'" + s; return '"' + s.replaceAll('"', '""') + '"'; };
     const iso = (ms) => { const x = new Date(ms); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
-    const rows = [["Date", "Supplier", "Medicine", "Quantity", "Unit", "Discount %", "Price each", "Total after discount"],
-      ...d.lines.map((l) => [iso(l.at), supName.get(l.supplier_id), medName.get(l.medicine_id), l.qty, l.unit, l.percent, l.price_cents == null ? "" : (l.price_cents / 100).toFixed(2), l.price_cents == null ? "" : (paid(l) / 100).toFixed(2)])];
+    const rows = [[t("Date"), t("Supplier"), t("Medicine"), t("Quantity"), t("Unit"), t("Discount %"), t("Price for 1"), t("Total after discount")],
+      ...d.lines.map((l) => [iso(l.at), supName.get(l.supplier_id), medName.get(l.medicine_id), l.qty, t(l.unit), l.percent, l.price_cents == null ? "" : (l.price_cents / 100).toFixed(2), l.price_cents == null ? "" : (paid(l) / 100).toFixed(2)])];
     const url = URL.createObjectURL(new Blob(["\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" }));
-    h("a", { href: url, download: `purchases-${iso(Date.now())}.csv` }).click();
+    h("a", { href: url, download: `${t("purchases")}-${iso(Date.now())}.csv` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-  }) }, "Download for Excel");
+  }) }, t("Download for Excel"));
 
   let shown = 30;
   const history = h("div.stack");
   const drawHistory = () => history.replaceChildren(table(["Date", "Medicine", "Supplier", "#Quantity", "#Discount", "#Price for 1", "#Total paid"],
-    d.lines.slice(0, shown).map((l) => [date(l.at), medName.get(l.medicine_id), supName.get(l.supplier_id), `${l.qty} ${l.unit.toLowerCase()}`, l.percent + "%", l.price_cents == null ? "-" : money(l.price_cents), l.price_cents == null ? "-" : money(paid(l))])),
-    d.lines.length > shown ? h("div", null, h("button", { onclick: () => { shown = Infinity; drawHistory(); } }, `Show all ${d.lines.length}`)) : "");
+    d.lines.slice(0, shown).map((l) => [fmtDate(l.at), medName.get(l.medicine_id), supName.get(l.supplier_id), units(l.qty, l.unit), l.percent + "%", l.price_cents == null ? "-" : money(l.price_cents), l.price_cents == null ? "-" : money(paid(l))])),
+    d.lines.length > shown ? h("div", null, h("button", { onclick: () => { shown = Infinity; drawHistory(); } }, t("Show all {0}", d.lines.length))) : "");
   drawHistory();
 
-  const tile = (t, v, note) => h("div", null, h("span.hint", null, t), h("strong", null, v), note && h("span.small.hint", null, note));
+  const tile = (label, v, note) => h("div", null, h("span.hint", null, label), h("strong", null, v), note && h("span.small.hint", null, note));
   el.replaceChildren(...head,
-    h("div.tiles", null, tile("Total paid", priced.length ? money(spent) : "-"), tile("Saved by discounts", priced.length ? money(saved) : "-"),
-      tile("Average discount bought at", pc(avg(d.lines.map((l) => l.percent)))), tile("Orders sent", String(new Set(d.lines.map((l) => l.order_id)).size))),
-    missing > 0 ? h("p.hint", null, `${missing} of ${d.lines.length} items have no price filled in, so they are not in the totals.`) : "",
-    d.offers.length ? h("section.stack", null, h("h2", null, "Discount trend"), h("div.row.noprint", null, h("label.grow", null, "Medicine", pickMed), h("label.grow", null, "Supplier", pickSup)), chartBox) : "",
-    h("section.stack", null, h("h2", null, "Suppliers"), h("div", null, h("p", { style: "margin-bottom:6px" }, h("b", null, "Average discount offered")), sup.filter((s) => s.avg != null).map((s) => h("div.bar", null, h("span", null, s.name), h("i", { style: `width:${(s.avg / top) * 100}%` }), h("b.num", null, pc(s.avg))))),
-      table(["Supplier", "#Replied", "#Had the best discount", "#Orders", "#Total paid"], sup.map((s) => [s.name, `${s.replied} of ${d.rounds.length}`, `${s.wins} of ${s.offers}`, String(s.orders), money(s.spent)]))),
-    meds.length ? h("section.stack", null, h("h2", null, "Medicines bought"), table(["Medicine", "#Bought", "#Total paid", "Last time", "Highest discount"],
-      meds.map((m) => [m.name, m.qty, m.spent == null ? "-" : money(m.spent), `${m.last.percent}% ${supName.get(m.last.supplier_id)}, ${date(m.last.at)}`, `${m.top.percent}% ${supName.get(m.top.supplier_id)}`]))) : "",
-    d.lines.length ? h("section.stack", null, h("div.row.between", null, h("h2", null, "Everything you bought"), !demo && h("div.row.noprint", null, csvBtn, h("button", { onclick: () => print() }, "Print"))), history) : "");
+    h("div.tiles", null, tile(t("Total paid"), priced.length ? money(spent) : "-"), tile(t("Saved by discounts"), priced.length ? money(saved) : "-"),
+      tile(t("Average discount bought at"), pc(avg(d.lines.map((l) => l.percent)))), tile(t("Orders sent"), String(new Set(d.lines.map((l) => l.order_id)).size))),
+    missing > 0 ? h("p.hint", null, t("{0} of {1} items have no price filled in, so they are not in the totals.", missing, d.lines.length)) : "",
+    d.offers.length ? h("section.stack", null, h("h2", null, t("Discount trend")), h("div.row.noprint", null, h("label.grow", null, t("Medicine"), pickMed), h("label.grow", null, t("Supplier"), pickSup)), chartBox) : "",
+    h("section.stack", null, h("h2", null, t("Suppliers")), h("div", null, h("p", { style: "margin-bottom:6px" }, h("b", null, t("Average discount offered"))), sup.filter((s) => s.avg != null).map((s) => h("div.bar", null, h("span", null, s.name), h("i", { style: `width:${(s.avg / top) * 100}%` }), h("b.num", null, pc(s.avg))))),
+      table(["Supplier", "#Replied", "#Had the best discount", "#Orders", "#Total paid"], sup.map((s) => [s.name, t("{0} of {1}", s.replied, d.rounds.length), t("{0} of {1}", s.wins, s.offers), String(s.orders), money(s.spent)]))),
+    meds.length ? h("section.stack", null, h("h2", null, t("Medicines bought")), table(["Medicine", "#Bought", "#Total paid", "Last time", "Highest discount"],
+      meds.map((m) => [m.name, m.qty, m.spent == null ? "-" : money(m.spent), `${m.last.percent}% ${supName.get(m.last.supplier_id)}, ${fmtDate(m.last.at)}`, `${m.top.percent}% ${supName.get(m.top.supplier_id)}`]))) : "",
+    d.lines.length ? h("section.stack", null, h("div.row.between", null, h("h2", null, t("Everything you bought")), !demo && h("div.row.noprint", null, csvBtn, h("button", { onclick: () => print() }, t("Print")))), history) : "");
   if (d.offers.length) drawTrend(); // after it is on the page, so the chart knows its width
 }
 
 function lineChart(points, label) {
   const NS = "http://www.w3.org/2000/svg";
-  const s = (t, a, text) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; return e; };
+  const s = (tag, a, text) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; return e; };
   const svg = s("svg", { role: "img", "aria-label": label }), tip = h("div.tip", { hidden: true });
   const box = h("div.chart", null, svg, tip);
-  const H = 260, L = 48, R = 26, T = 26, B = 32;
+  const H = 260, L = 52, R = 26, T = 26, B = 32;
   const max = Math.max(10, Math.ceil(Math.max(...points.map((p) => p.y)) / 10) * 10);
   let at = [];
   const draw = () => {
@@ -122,9 +123,9 @@ function lineChart(points, label) {
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     const kids = [];
     for (const v of [0, max / 2, max]) kids.push(s("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: "#c9d3ce", "stroke-width": 1 }), s("text", { x: L - 8, y: Y(v) + 5, "text-anchor": "end" }, v + "%"));
-    kids.push(s("polyline", { points: at.map((p) => p.join()).join(" "), fill: "none", stroke: "#00694a", "stroke-width": 2, "stroke-linejoin": "round" }));
-    at.forEach(([x, y]) => kids.push(s("circle", { cx: x, cy: y, r: 5, fill: "#00694a", stroke: "#fff", "stroke-width": 2 })));
-    const name = (i, anchor) => s("text", { x: at[i][0], y: H - 6, "text-anchor": anchor }, date(points[i].x, { day: "numeric", month: "short" }));
+    kids.push(s("polyline", { points: at.map((p) => p.join()).join(" "), fill: "none", stroke: "#0d5d62", "stroke-width": 2, "stroke-linejoin": "round" }));
+    at.forEach(([x, y]) => kids.push(s("circle", { cx: x, cy: y, r: 5, fill: "#0d5d62", stroke: "#fff", "stroke-width": 2 })));
+    const name = (i, anchor) => s("text", { x: at[i][0], y: H - 6, "text-anchor": anchor }, fmtDate(points[i].x, { day: "numeric", month: "short" }));
     if (points.length === 1) kids.push(name(0, "middle")); else kids.push(name(0, "start"), name(points.length - 1, "end"));
     const n = points.length - 1;
     kids.push(s("text", { x: at[n][0], y: at[n][1] - 12, "text-anchor": n ? "end" : "middle", style: "fill:var(--ink);font-weight:700" }, pc(points[n].y)));

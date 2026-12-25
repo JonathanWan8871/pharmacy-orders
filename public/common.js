@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 // Tiny helpers shared by both pages. Text always goes in as text, never as HTML.
 export function h(tag, props, ...kids) {
   const [name, ...cls] = tag.split(".");
@@ -19,9 +20,9 @@ export async function httpApi(method, path, data) {
     res = await fetch("/api/" + path, {
       method, headers: data ? { "content-type": "application/json" } : {}, body: data ? JSON.stringify(data) : undefined,
     });
-  } catch { throw Object.assign(new Error("No internet connection. Please try again."), { status: 0 }); }
+  } catch { throw Object.assign(new Error(t("No internet connection. Please try again.")), { status: 0 }); }
   const out = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(out.error || "Something went wrong. Please try again."), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(out.error || t("Something went wrong. Please try again.")), { status: res.status });
   return out;
 }
 
@@ -50,3 +51,6 @@ export async function busy(btn, fn) {
   btn.disabled = true;
   try { await fn(); } catch (e) { toast(e.message); } finally { btn.disabled = false; }
 }
+
+// The demo is served from another folder, so the address is worked out from this file or the page.
+export const LOGO = new URL("logo.svg", document.baseURI.replace(/\/s\/[^/]*$/, "/")).pathname;
