@@ -1,0 +1,19 @@
+{
+  "name": "pharmacy-orders",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Collects supplier discounts, compares them, and prepares WhatsApp orders.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.js",
+    "demo": "node demo/build.js"
+  },
+  "devDependencies": {
+    "@fontsource/atkinson-hyperlegible": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "sql.js": "^1.17.0",
+    "wrangler": "^4.177.0"
+  }
+}
