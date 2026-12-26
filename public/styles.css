@@ -73,6 +73,7 @@ a.item:hover{background:var(--wash)}
 @media(max-width:480px){.f-unit,.f-price{flex:1 1 130px;width:auto}.step{width:100%}.step input{flex:1}.want-row>div:first-child{width:100%}.seg button{padding-inline:10px}.seg{font-size:16px}}
 .small{font-size:16px}
 .choice{display:flex;justify-content:space-between;width:100%;text-align:left}
+.choice>:last-child{flex:none}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%}
 th,td{padding:12px 14px;border-bottom:2px solid var(--line);text-align:left;vertical-align:top}

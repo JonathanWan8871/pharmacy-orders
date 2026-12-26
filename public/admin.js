@@ -124,15 +124,12 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
     const sup = (i) => data.suppliers.find((s) => s.id === i);
     const pick = (m) => {
       if (!picks.has(m)) {
-        // When a supplier gave a price, start with that unit, so that the offers can be compared.
-        const given = data.offers.find((o) => o.medicine_id === m && isPrice(o))?.unit;
-        const l = data.last.find((x) => x.medicine_id === m && (!given || same(x.unit, given))), u = l?.unit || given;
-        picks.set(m, { medicine_id: m, supplier_id: null, qty: 0, unit: cfg.units.find((x) => u && same(x, u)) || given || cfg.units[0], price_cents: l?.price_cents ?? null });
+        const l = data.last.find((x) => x.medicine_id === m);
+        picks.set(m, { medicine_id: m, supplier_id: null, qty: 0, unit: cfg.units.find((u) => l && t(u) === t(l.unit)) || cfg.units[0], price_cents: l?.price_cents ?? null });
       }
       return picks.get(m);
     };
-    const same = (a, b) => t(a) === t(b); // "Bottle" and "Botol"
-    const rank = (m) => rankOffers(data.offers.filter((o) => o.medicine_id === m), pick(m), same);
+    const rank = (m) => rankOffers(data.offers.filter((o) => o.medicine_id === m), t);
     const offersFor = (m) => rank(m).list;
     const show = (o) => (isPrice(o) ? `${money(o.price_cents)} / ${t(o.unit)}` : o.percent + "%");
     // What would be ordered: a supplier's price fixes the unit and the price.
@@ -142,7 +139,27 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
         : { medicine_id: m, qty: p.qty, unit: p.unit, price_cents: p.price_cents, percent: c.percent, net: 0 };
     };
     const lineText = (l) => (l.net ? t("price {0}", money(l.price_cents)) : t("{0}% discount", l.percent));
-    const chosen = (m) => { const o = offersFor(m); return o.find((x) => x.supplier_id === pick(m).supplier_id) || o[0]; };
+    // The supplier a medicine goes to: the boss's own choice, or else the best offer.
+    // Null when there is more than one kind of offer (% and Rp): then the boss must choose first.
+    const chosen = (m) => {
+      const r = rank(m), own = pick(m).supplier_id;
+      return r.list.find((o) => o.supplier_id === own) || (r.winners.length > 1 ? null : r.list[0]);
+    };
+    const choose = (m, o) => {
+      const r = rank(m);
+      pick(m).supplier_id = r.winners.length === 1 && o === r.list[0] ? null : o.supplier_id;
+      later(m); draw(); toast(t("{0} moved to {1}", med(m).name, sup(o.supplier_id).name));
+    };
+    const winnerText = (o) => t(isPrice(o) ? "Cheapest price: {0} from {1}" : "Highest discount: {0} from {1}", show(o), sup(o.supplier_id).name);
+    const winnerButton = (m, o) => h("button.choice", { onclick: () => choose(m, o) }, h("span", null, winnerText(o)), h("span", null, t("Choose")));
+    const otherOffers = (m, others, title) => others.length > 0 && h("details", null, h("summary.small", null, title || t("Others: {0}", others.map((o) => `${sup(o.supplier_id).name} ${show(o)}`).join(", "))),
+      h("div.stack", { style: "gap:8px" }, others.map((o) => h("button.choice", { onclick: () => choose(m, o) }, h("span", null, t("Buy from {0}", sup(o.supplier_id).name)), h("span", null, show(o))))));
+
+    function reviewSection(meds) {
+      return h("section.warn", null, h("h2", null, t("Choose a supplier for {0}", count(meds.length, "medicine"))),
+        h("p", null, t("These offers cannot be compared automatically: a discount and a price, or prices for different units. Nothing is ordered until you choose.")),
+        meds.map((m) => { const r = rank(m); return h("div.ask", null, h("h3", null, med(m).name), r.winners.map((o) => winnerButton(m, o)), otherOffers(m, r.list.slice(r.winners.length))); }));
+    }
 
     async function savePick(m) {
       clearTimeout(saving.get(m)); saving.delete(m); flying++;
@@ -206,47 +223,37 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
 
     function medRow(m, refresh) {
       const p = pick(m), r = rank(m), offers = r.list, c = chosen(m), fixed = isPrice(c);
-      const mixed = offers.some(isPrice) && offers.some((o) => !isPrice(o));
-      const mark = h("mark", null, show(c)), warn = h("p.small.hint");
-      const others = offers.filter((o) => o !== c);
+      const best = r.winnerFor(c), rivals = r.winners.filter((o) => o !== best); // winners of the other kind
+      const others = offers.filter((o) => o !== c && !rivals.includes(o));
       const qty = h("input", { id: "qty-" + m, inputmode: "numeric", value: p.qty || "", placeholder: "0", "aria-label": t("How many {0}", med(m).name), maxlength: 6, autocomplete: "off", onfocus: (e) => e.target.select() });
       const total = h("p.small");
       const row = h("div.med");
       const paint = () => {
         row.classList.toggle("want", p.qty > 0);
-        const n = net(lineFor(m)), now = rank(m);
+        const n = net(lineFor(m));
         total.textContent = p.qty > 0 && n != null ? (fixed ? t("Total: {0}", money(n)) : t("{0} after discount", money(n))) : "";
-        mark.classList.toggle("plain", !now.isBest(c));
-        const canFill = now.sameUnits && offers.filter(isPrice).every((o) => same(o.unit, p.unit));
-        warn.textContent = now.comparable ? "" : canFill ? t("Some suppliers gave a price and others a discount. Fill in the normal price for 1 {0} to see which is cheaper.", t(p.unit).toLowerCase())
-          : t("The prices are for different units, so please compare them yourself.");
-        warn.hidden = now.comparable;
       };
-      // A new normal price or unit can make another supplier the best one.
-      const recheck = () => { const n = chosen(m); if (n !== c) { draw(); toast(t("{0} moved to {1}", med(m).name, sup(n.supplier_id).name)); } };
       const set = (v) => { p.qty = Math.max(0, Math.min(100000, v)); qty.value = p.qty || ""; later(m); paint(); refresh(); };
       qty.addEventListener("input", () => { const v = +qty.value.replace(/\D/g, ""); p.qty = Math.min(100000, v); qty.value = v ? p.qty : ""; later(m); paint(); refresh(); });
       const unit = h("select", { id: "unit-" + m, onchange: (e) => {
         p.unit = e.target.value;
         const l = data.last.find((x) => x.medicine_id === m && t(x.unit) === t(p.unit));
         p.price_cents = l?.price_cents ?? null; cost.value = showPrice(p.price_cents);
-        later(m); paint(); refresh(); recheck();
+        later(m); paint(); refresh();
       } }, [...new Set([...cfg.units, p.unit])].filter(Boolean).map((u) => h("option", { value: u, selected: u === p.unit }, t(u))));
       const cost = h("input", { id: "price-" + m, inputmode: "decimal", placeholder: t("optional"), autocomplete: "off", value: showPrice(p.price_cents), oninput: (e) => {
         p.price_cents = parsePrice(e.target.value, cfg.currency);
         e.target.setAttribute("aria-invalid", !!e.target.value.trim() && p.price_cents == null); later(m); paint(); refresh();
-      }, onchange: recheck, onblur: (e) => { if (p.price_cents != null) e.target.value = showPrice(p.price_cents); } });
+      }, onblur: (e) => { if (p.price_cents != null) e.target.value = showPrice(p.price_cents); } });
       row.append(...[
-        h("div.row.between", null, h("span.name", null, med(m).name), mark),
-        others.length > 0 && h("details", null,
-          h("summary.small", null, r.comparable && !r.isBest(c) ? t("Best is {0} from {1}", show(offers[0]), sup(offers[0].supplier_id).name) : t("Others: {0}", others.map((o) => `${sup(o.supplier_id).name} ${show(o)}`).join(", "))),
-          h("div.stack", { style: "gap:8px" }, others.map((o) => h("button.choice", { onclick: () => { p.supplier_id = o === offers[0] ? null : o.supplier_id; later(m); draw(); toast(t("{0} moved to {1}", med(m).name, sup(o.supplier_id).name)); } },
-            h("span", null, t("Buy from {0}", sup(o.supplier_id).name)), h("span", null, show(o)))))), warn,
+        h("div.row.between", null, h("span.name", null, med(m).name), h(r.isBest(c) ? "mark" : "mark.plain", null, show(c))),
+        rivals.map((o) => winnerButton(m, o)),
+        otherOffers(m, others, !r.isBest(c) && t("Best is {0} from {1}", show(best), sup(best.supplier_id).name)),
         h("div.want-row", null,
           h("div", null, h("label", { for: "qty-" + m, style: "margin-bottom:6px" }, t("How many")), h("div.step", null,
             h("button", { "aria-label": t("Less"), onclick: () => set(p.qty - 1) }, "−"), qty, h("button", { "aria-label": t("More"), onclick: () => set(p.qty + 1) }, "+"))),
-          (!fixed || mixed) && h("label.f-unit", null, t("Unit"), unit),
-          (!fixed || mixed) && h("label.f-price", null, mixed ? t("Normal price for 1") : t("Price for 1"), cost)), total].filter(Boolean));
+          !fixed && h("label.f-unit", null, t("Unit"), unit),
+          !fixed && h("label.f-price", null, t("Price for 1"), cost)), total].flat().filter(Boolean));
       paint();
       return row;
     }
@@ -309,7 +316,7 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
           const r = rank(m), o = r.list;
           return h("tr", null, h("td", null, med(m).name), sups.map((s) => {
             const x = o.find((y) => y.supplier_id === s.id);
-            return h("td.num", null, !x ? h("span.hint", null, "–") : o.length > 0 && r.isBest(x) ? h("mark", null, show(x)) : show(x));
+            return h("td.num", null, !x ? h("span.hint", null, "–") : r.isBest(x) ? h("mark", null, show(x)) : show(x));
           }));
         }))));
     }
@@ -319,7 +326,8 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
       const every = [...new Set(data.offers.map((o) => o.medicine_id))].sort((a, b) => med(a).name.localeCompare(med(b).name));
       const open = every.filter((m) => !ordered.has(m));
       const groups = new Map();
-      for (const m of open) { const s = chosen(m).supplier_id; groups.set(s, [...(groups.get(s) || []), m]); }
+      const review = open.filter((m) => !chosen(m));
+      for (const m of open) { const s = chosen(m)?.supplier_id; if (!s) continue; groups.set(s, [...(groups.get(s) || []), m]); }
       const cards = [...groups].sort((a, b) => b[1].length - a[1].length || sup(a[0]).name.localeCompare(sup(b[0]).name));
       const tab = (v, label) => h("button", { "aria-pressed": String(view === v), onclick: () => { view = v; draw(); } }, label);
       const close = h("button", { onclick: async () => {
@@ -331,8 +339,8 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
           h("button.link", { onclick: () => { const box = h("input", { id: "title", value: data.round.title, maxlength: 60 }); formBox(t("Change the name"), h("label", null, t("Name"), box), t("Save"), async () => { await api("PATCH", "rounds/" + id, { title: box.value }); await reload(); }); } }, t("Rename")))),
         linkCard(), checkNames(),
         every.length > 0 && h("section.stack", null, h("div.row.between", null, h("h2", null, view === "best" ? t("Best offers") : t("All offers")), h("div.seg", null, tab("best", t("Best only")), tab("all", t("Compare all")))),
-          view === "all" ? compareTable(every) : cards.length ? [h("p", null, t("Each medicine is under the supplier with the best offer. Put how many you need, then send.")), cards.map(([s, meds]) => supplierCard(sup(s), meds))]
-            : h("p", null, t("Everything here is ordered."))),
+          view === "all" ? compareTable(every) : [review.length > 0 && reviewSection(review), cards.length ? [h("p", null, t("Each medicine is under the supplier with the best offer. Put how many you need, then send.")), cards.map(([s, meds]) => supplierCard(sup(s), meds))]
+            : !review.length && h("p", null, t("Everything here is ordered."))]),
         !every.length && h("p.card", null, t("The best offers will appear here when suppliers reply. This page updates by itself.")),
         doneSection(), h("div", null, close)].filter(Boolean));
     }

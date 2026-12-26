@@ -165,12 +165,14 @@ test("which offer is best", () => {
   const ids = (r) => r.list.map((o) => o.id).join("");
   assert.equal(ids(rankOffers([B, A])), "AB");
   assert.equal(ids(rankOffers([Q, P])), "PQ");
-  const unknown = rankOffers([P, A]);
-  assert.equal(unknown.comparable, false); assert.equal(unknown.isBest(A) || unknown.isBest(P), false, "never claims a best one");
-  assert.equal(ids(rankOffers([A, P], { price_cents: 30000, unit: "Box" })), "PA"); // 26250 vs 23000
-  assert.equal(ids(rankOffers([A, P], { price_cents: 25000, unit: "Box" })), "AP"); // 21875 vs 23000
-  assert.equal(rankOffers([A, P], { price_cents: 25000, unit: "Strip" }).comparable, false);
-  assert.equal(rankOffers([P, S]).comparable, false);
+  // both kinds: each has a winner, the discount is listed first
+  const both = rankOffers([Q, B, P, A]);
+  assert.deepEqual(both.winners.map((o) => o.id), ["A", "P"]);
+  assert.equal(ids(both), "APBQ");
+  assert.deepEqual([A, B, P, Q].map(both.isBest), [true, false, true, false]);
+  // a cheap strip does not beat a box
+  assert.deepEqual(rankOffers([P, Q, { ...S, price_cents: 3000 }]).winners.map((o) => o.id), ["P", "S"]);
+  assert.equal(rankOffers([P, { ...Q, price_cents: 1, unit: "Bottle" }, { ...S, unit: "Botol", price_cents: 2 }], (u) => (u === "Bottle" ? "Botol" : u)).winners.length, 2);
   assert.equal(lineTotal({ qty: 3, price_cents: 23000, net: 1, percent: 0 }), 69000);
   assert.equal(lineTotal({ qty: 2, price_cents: 10000, net: 0, percent: 12.5 }), 17500);
 });

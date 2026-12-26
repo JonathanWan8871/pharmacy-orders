@@ -7,20 +7,19 @@ export function parsePercent(text) {
   return /^\d{1,3}(\.\d{0,2})?$/.test(s) && +s <= 100 ? +s : null;
 }
 
-// Puts the best offer first.
-// Discounts compare by percent and prices compare by price, but a discount can only be compared
-// with a price when we know the normal price of the same unit. Otherwise comparable is false,
-// and the app must not claim that one is the best.
-export function rankOffers(offers, normal = {}, sameUnit = (a, b) => a === b) {
-  const prices = offers.filter(isPrice), cuts = offers.filter((o) => !isPrice(o));
-  const oneUnit = prices.every((o) => sameUnit(o.unit, prices[0].unit));
-  const known = normal.price_cents != null && prices.length > 0 && sameUnit(normal.unit, prices[0].unit);
-  const comparable = offers.length < 2 || !prices.length || (oneUnit && (!cuts.length || known));
-  const cost = (o) => (isPrice(o) ? o.price_cents : prices.length && known ? (normal.price_cents * (100 - o.percent)) / 100 : -o.percent);
-  const list = [...offers].sort((a, b) =>
-    comparable || isPrice(a) === isPrice(b) ? cost(a) - cost(b) || a.at - b.at : isPrice(a) - isPrice(b));
-  const best = list.length ? cost(list[0]) : null;
-  return { list, comparable, isBest: (o) => comparable && Math.abs(cost(o) - best) < 1e-6, sameUnits: oneUnit };
+// Among discounts the highest percent wins; among prices the cheapest wins.
+// A discount and a price (or prices for a box and a strip) are not the same kind of thing,
+// so each kind has its own winner and the boss chooses between them.
+// list: the winner of each kind first (discount before price), then the others.
+export function rankOffers(offers, unitName = (u) => u) {
+  const kind = (o) => (isPrice(o) ? "price " + unitName(o.unit) : "percent");
+  const cost = (o) => (isPrice(o) ? o.price_cents : -o.percent);
+  const groups = new Map();
+  for (const o of [...offers].sort((a, b) => cost(a) - cost(b) || a.at - b.at)) groups.set(kind(o), [...(groups.get(kind(o)) || []), o]);
+  const order = [...groups].sort(([a, x], [b, y]) => (b === "percent") - (a === "percent") || y.length - x.length).map(([, g]) => g);
+  const winners = order.map((g) => g[0]);
+  const winnerFor = (o) => groups.get(kind(o))[0];
+  return { list: [...winners, ...order.flatMap((g) => g.slice(1))], winners, winnerFor, isBest: (o) => cost(o) === cost(winnerFor(o)) };
 }
 
 // Money for one order line. net=1 means price_cents is the price the supplier gave, so no discount is taken off.

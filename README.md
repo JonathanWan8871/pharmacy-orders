@@ -21,7 +21,7 @@ Or from a computer with Node.js 22: `npm install`, then `npx wrangler login`, th
 ## Good to know
 
 - Suppliers give either a discount (12.5% or 12,5%) or a price for one box/strip/bottle (230rb, 230.000, 1,5jt).
-- To compare a price with a discount the app needs the normal price; it asks for it and never guesses which is best without it.
+- Among discounts the highest wins; among prices for the same unit the cheapest wins. If a medicine gets both kinds, it waits in a yellow box and goes to no supplier until you choose.
 - The app is in Indonesian. Change it to English in **Settings (Pengaturan) > Language (Bahasa)**.
 - With `Rp` as the currency sign, `12.500` means twelve thousand five hundred.
 - The price is optional. Reports only include money for items with a price. It is the normal price for one box/strip/bottle, before discount, and is remembered for next time.
