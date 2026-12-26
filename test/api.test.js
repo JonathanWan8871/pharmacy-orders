@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { handleApi } from "../src/worker.js";
 import { readFileSync } from "node:fs";
 import { DICT, parsePrice, fmtPrice } from "../public/i18n.js";
+import { parsePercent, rankOffers, lineTotal } from "../public/offers.js";
 import { searchNames, similarNames } from "../public/names.js";
 
 // Just enough of Cloudflare's D1 interface, on Node's built-in SQLite.
@@ -51,10 +52,10 @@ test("the whole flow", async () => {
   // the public link gives names only, never discounts, phones or other rounds
   const saved = cookie; cookie = "";
   const pub = await call("GET", link);
-  assert.deepEqual(Object.keys(pub).sort(), ["closed", "lang", "medicines", "pharmacy", "status", "suppliers", "title"]);
+  assert.deepEqual(Object.keys(pub).sort(), ["closed", "currency", "lang", "medicines", "pharmacy", "status", "suppliers", "title", "units"]);
   assert.deepEqual(pub.suppliers, [{ id: ali, name: "Ali" }, { id: peter, name: "Peter" }]);
   assert.equal((await call("GET", "s/aaaaaaaaaa")).status, 404);
-  for (const percent of [101, -1, 1.5, "10", null]) assert.equal((await call("POST", link, { supplier_id: peter, lines: [{ name: "A", percent }] })).status, 400);
+  for (const percent of [101, -1, 12.555, "10", null]) assert.equal((await call("POST", link, { supplier_id: peter, lines: [{ name: "A", percent }] })).status, 400);
   assert.equal((await call("POST", link, { supplier_id: 99, lines: [{ name: "A", percent: 1 }] })).status, 400);
   await call("POST", link, { supplier_id: peter, lines: [{ name: "PANADOL 500mg", percent: 15 }, { name: "Piriton 4mg", percent: 5 }], note: "buy 10 free 1" });
   await call("POST", link, { supplier_id: ali, lines: [{ name: "Panadl 500", percent: 20 }, { name: "Piriton 4mg", percent: 8 }] });
@@ -131,7 +132,7 @@ test("login is protected", async () => {
 });
 
 test("every text has an Indonesian translation", () => {
-  const files = ["common", "admin", "supplier", "reports"].map((f) => readFileSync(`public/${f}.js`, "utf8")).join("\n");
+  const files = ["common", "admin", "supplier", "reports", "offers"].map((f) => readFileSync(`public/${f}.js`, "utf8")).join("\n");
   const server = readFileSync("src/worker.js", "utf8");
   const text = `"((?:[^"\\\\]|\\\\.)*)"`;
   const found = [...files.matchAll(new RegExp(`\\bt\\(${text}`, "g")), ...files.matchAll(new RegExp(`count\\([^"()]*, ${text}`, "g")),
@@ -146,9 +147,72 @@ test("Rupiah and other prices", () => {
   assert.equal(parsePrice("12.500", "Rp"), 1250000);
   assert.equal(parsePrice("12500", "Rp"), 1250000);
   assert.equal(parsePrice("1.250.000", "Rp"), 125000000);
-  for (const x of ["12.50", "12,5", "", "abc", "1.2500"]) assert.equal(parsePrice(x, "Rp"), null, x);
+  for (const [x, v] of [["230rb", 230000], ["230 ribu", 230000], ["Rp 230.000", 230000], ["230k", 230000], ["12,5rb", 12500], ["1.250rb", 1250000], ["1,5jt", 1500000], ["1.5 juta", 1500000]])
+    assert.equal(parsePrice(x, "Rp"), v * 100, x);
+  for (const x of ["12.50", "12,5", "rb", "2.30.0", "99999999999", "1.2.3rb", "", "abc", "1.2500"]) assert.equal(parsePrice(x, "Rp"), null, x);
   assert.equal(parsePrice("12.50", "RM"), 1250);
   assert.equal(fmtPrice(1250000, "Rp"), "12.500");
+});
+
+test("discounts with decimals", () => {
+  for (const [x, v] of [["12.5", 12.5], ["12,5", 12.5], ["23.5%", 23.5], ["0", 0], ["100", 100]]) assert.equal(parsePercent(x), v);
+  for (const x of ["", "101", "100.5", "-1", "abc", "1.234", "12.500"]) assert.equal(parsePercent(x), null, x);
+});
+
+test("which offer is best", () => {
+  const A = { id: "A", percent: 12.5, price_cents: null, at: 1 }, B = { id: "B", percent: 12, price_cents: null, at: 2 };
+  const P = { id: "P", percent: 0, price_cents: 23000, unit: "Box", at: 3 }, Q = { id: "Q", percent: 0, price_cents: 24000, unit: "Box", at: 4 }, S = { ...P, id: "S", unit: "Strip" };
+  const ids = (r) => r.list.map((o) => o.id).join("");
+  assert.equal(ids(rankOffers([B, A])), "AB");
+  assert.equal(ids(rankOffers([Q, P])), "PQ");
+  const unknown = rankOffers([P, A]);
+  assert.equal(unknown.comparable, false); assert.equal(unknown.isBest(A) || unknown.isBest(P), false, "never claims a best one");
+  assert.equal(ids(rankOffers([A, P], { price_cents: 30000, unit: "Box" })), "PA"); // 26250 vs 23000
+  assert.equal(ids(rankOffers([A, P], { price_cents: 25000, unit: "Box" })), "AP"); // 21875 vs 23000
+  assert.equal(rankOffers([A, P], { price_cents: 25000, unit: "Strip" }).comparable, false);
+  assert.equal(rankOffers([P, S]).comparable, false);
+  assert.equal(lineTotal({ qty: 3, price_cents: 23000, net: 1, percent: 0 }), 69000);
+  assert.equal(lineTotal({ qty: 2, price_cents: 10000, net: 0, percent: 12.5 }), 17500);
+});
+
+test("ordering decimals and prices", async () => {
+  await call("POST", "login", { password: "long enough" }, { "cf-connecting-ip": "4.4.4.4" });
+  const [ali, peter] = (await call("GET", "suppliers")).list, { id } = await call("POST", "rounds", { title: "Two" });
+  const link = "s/" + (await call("GET", "rounds/" + id)).round.code;
+  for (const bad of [{ price_cents: 0, unit: "Box" }, { price_cents: 1.5, unit: "Box" }, { price_cents: 100 }, { price_cents: "5", unit: "Box" }])
+    assert.equal((await call("POST", link, { supplier_id: ali.id, lines: [{ name: "Piriton 4mg", ...bad }] })).status, 400);
+  await call("POST", link, { supplier_id: ali.id, lines: [{ name: "Panadol 500mg", percent: 23.7 }, { name: "Piriton 4mg", price_cents: 23000000, unit: "Box" }] });
+  let d = await call("GET", "rounds/" + id); const n = names(d);
+  assert.equal(d.offers.find((o) => o.medicine_id === n["Panadol 500mg"]).percent, 23.7);
+  const cut = { medicine_id: n["Panadol 500mg"], qty: 1, unit: "Box", percent: 23.7, price_cents: null, net: 0 };
+  const fixed = { medicine_id: n["Piriton 4mg"], qty: 2, unit: "Box", percent: 0, price_cents: 23000000, net: 1 };
+  const order = (l) => call("POST", `rounds/${id}/orders`, { supplier_id: ali.id, lines: l });
+  assert.equal((await order([{ ...fixed, price_cents: 22000000 }])).status, 409, "price changed");
+  assert.equal((await order([{ ...fixed, unit: "Strip" }])).status, 409, "other unit");
+  assert.equal((await order([{ ...fixed, net: 0 }])).status, 409, "not a discount");
+  assert.equal((await order([cut, fixed])).status, 200);
+  d = await call("GET", "rounds/" + id);
+  assert.deepEqual(d.orders[0].lines.map((l) => [l.percent, l.price_cents, l.net]), [[23.7, null, 0], [0, 23000000, 1]]);
+  assert.ok(!d.last.some((l) => l.price_cents === 23000000), "a supplier price is not the normal price");
+  // a supplier can switch from a price to a discount
+  await call("POST", link, { supplier_id: ali.id, lines: [{ name: "Piriton 4mg", percent: 5 }] });
+  assert.equal((await call("GET", "rounds/" + id)).offers.find((o) => o.medicine_id === n["Piriton 4mg"]).price_cents, null);
+});
+
+test("a database from the first version keeps its data", async () => {
+  const DB = fakeD1();
+  await DB.batch([
+    `CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+    `CREATE TABLE offers(round_id INTEGER NOT NULL, supplier_id INTEGER NOT NULL, medicine_id INTEGER NOT NULL, percent INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(round_id, supplier_id, medicine_id))`,
+    `CREATE TABLE order_lines(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, medicine_id INTEGER NOT NULL, percent INTEGER NOT NULL, qty INTEGER NOT NULL, unit TEXT NOT NULL, price_cents INTEGER)`,
+    `INSERT INTO offers VALUES(1,1,1,15,5)`, `INSERT INTO order_lines VALUES(1,1,1,15,2,'Box',1000)`].map((q) => DB.prepare(q)));
+  for (const start of ["a", "b"]) { // two server starts
+    const { handleApi: fresh } = await import("../src/worker.js?" + start);
+    assert.equal((await fresh(new Request("https://x.test/api/state"), { DB })).status, 200);
+  }
+  await DB.prepare(`INSERT INTO offers VALUES(1,2,1,12.5,6,NULL,NULL)`).run();
+  assert.deepEqual((await DB.prepare(`SELECT percent, price_cents FROM offers ORDER BY at`).all()).results, [{ percent: 15, price_cents: null }, { percent: 12.5, price_cents: null }]);
+  assert.equal((await DB.prepare(`SELECT net FROM order_lines`).first()).net, 0);
 });
 
 test("language", async () => {

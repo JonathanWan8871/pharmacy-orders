@@ -15,8 +15,10 @@ export const SCHEMA = [
      at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '')`,
   `CREATE INDEX IF NOT EXISTS replies_round ON replies(round_id)`,
   `CREATE TABLE IF NOT EXISTS offers(round_id INTEGER NOT NULL, supplier_id INTEGER NOT NULL, medicine_id INTEGER NOT NULL,
-     percent INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(round_id, supplier_id, medicine_id))`,
+     percent REAL NOT NULL, at INTEGER NOT NULL,
+     price_cents INTEGER, unit TEXT, PRIMARY KEY(round_id, supplier_id, medicine_id))`,
   `CREATE INDEX IF NOT EXISTS offers_medicine ON offers(medicine_id)`,
+  // An offer is a discount (percent) or, when price_cents is set, a fixed price for one unit (percent is then 0).
   // What the boss has filled in but not ordered yet.
   `CREATE TABLE IF NOT EXISTS picks(round_id INTEGER NOT NULL, medicine_id INTEGER NOT NULL, supplier_id INTEGER,
      qty INTEGER NOT NULL DEFAULT 0, unit TEXT NOT NULL DEFAULT '', price_cents INTEGER, PRIMARY KEY(round_id, medicine_id))`,
@@ -24,7 +26,15 @@ export const SCHEMA = [
      supplier_id INTEGER NOT NULL, at INTEGER NOT NULL, cancelled INTEGER)`,
   `CREATE INDEX IF NOT EXISTS orders_round ON orders(round_id)`,
   `CREATE TABLE IF NOT EXISTS order_lines(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, medicine_id INTEGER NOT NULL,
-     percent INTEGER NOT NULL, qty INTEGER NOT NULL, unit TEXT NOT NULL, price_cents INTEGER)`,
+     percent REAL NOT NULL, qty INTEGER NOT NULL, unit TEXT NOT NULL, price_cents INTEGER,
+     net INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS lines_order ON order_lines(order_id)`,
   `CREATE INDEX IF NOT EXISTS lines_medicine ON order_lines(medicine_id)`,
+];
+
+// For databases made before suppliers could give a price. (Whole-number columns also hold 12.5 in SQLite.)
+export const UPGRADES = [
+  `ALTER TABLE offers ADD COLUMN price_cents INTEGER`,
+  `ALTER TABLE offers ADD COLUMN unit TEXT`,
+  `ALTER TABLE order_lines ADD COLUMN net INTEGER NOT NULL DEFAULT 0`,
 ];

@@ -1,4 +1,4 @@
-import { SCHEMA } from "./schema.js";
+import { SCHEMA, UPGRADES } from "./schema.js";
 import { tr, LANGS, DEFAULT_LANG } from "../public/i18n.js";
 import { nameKey, cleanName } from "../public/names.js";
 
@@ -48,7 +48,9 @@ async function passwordOk(pw, stored) {
 
 const int = (v, min, max, what) =>
   Number.isInteger(v) && v >= min && v <= max ? v : bad(what || "Please check your entry.");
-const pct = (v, name) => (Number.isInteger(v) && v >= 0 && v <= 100 ? v : bad("Please check the discount for {0}.", name));
+// Discounts may have up to 2 decimals (12.5).
+const okPct = (v) => typeof v === "number" && v >= 0 && v <= 100 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+const pct = (v, name) => (okPct(v) ? v : bad("Please check the discount for {0}.", name));
 const price = (v) => (v == null ? null : int(v, 0, 1e13, "Please check the price."));
 
 async function body(req) {
@@ -123,7 +125,7 @@ async function supplierApi(req, db, code) {
     ]);
     const byId = new Map(medicines.map((m) => [m.id, { name: m.name }]));
     for (const a of aliases) { const m = byId.get(a.medicine_id); if (m) (m.other ||= []).push(a.name); }
-    return json({ lang: s.lang, pharmacy: s.name, title: round.title, closed: false, suppliers, medicines: [...byId.values()] });
+    return json({ lang: s.lang, pharmacy: s.name, title: round.title, closed: false, suppliers, currency: s.currency, units: s.units, medicines: [...byId.values()] });
   }
   if (req.method !== "POST") throw new Oops(405, "Not allowed.");
 
@@ -139,7 +141,11 @@ async function supplierApi(req, db, code) {
     const name = cleanName(l?.name), k = nameKey(name);
     if (!k) bad("One medicine has no name.");
     lines.delete(k);
-    lines.set(k, { k, name, p: pct(l.percent, name) });
+    if (l.price_cents != null) {
+      const unit = cleanName(l.unit).slice(0, 20) || bad("Please choose a unit.");
+      if (!Number.isInteger(l.price_cents) || l.price_cents < 1 || l.price_cents > 1e13) bad("Please check the price for {0}.", name);
+      lines.set(k, { k, name, p: 0, c: l.price_cents, u: unit });
+    } else lines.set(k, { k, name, p: pct(l.percent, name), c: null, u: null });
   }
   const removed = (Array.isArray(b.removed) ? b.removed.slice(0, 500) : []).map(nameKey).filter((k) => k && !lines.has(k));
   if (!lines.size && !removed.length) bad("Please add at least one medicine.");
@@ -155,11 +161,12 @@ async function supplierApi(req, db, code) {
     db.prepare(`DELETE FROM offers WHERE round_id=?1 AND supplier_id=?2 AND medicine_id IN (
       SELECT COALESCE((SELECT medicine_id FROM aliases WHERE key=j.value),(SELECT id FROM medicines WHERE key=j.value))
       FROM json_each(?3) j)`).bind(round.id, sup.id, JSON.stringify(removed)),
-    db.prepare(`INSERT INTO offers(round_id,supplier_id,medicine_id,percent,at)
+    db.prepare(`INSERT INTO offers(round_id,supplier_id,medicine_id,percent,at,price_cents,unit)
       SELECT ?1, ?2, COALESCE((SELECT medicine_id FROM aliases WHERE key=j.value->>'k'),(SELECT id FROM medicines WHERE key=j.value->>'k')),
-        j.value->>'p', ?3 FROM json_each(?4) j WHERE true
+        j.value->>'p', ?3, j.value->>'c', j.value->>'u' FROM json_each(?4) j WHERE true
       ON CONFLICT(round_id,supplier_id,medicine_id) DO UPDATE SET
-        at=CASE WHEN percent=excluded.percent THEN at ELSE excluded.at END, percent=excluded.percent`)
+        at=CASE WHEN percent=excluded.percent AND price_cents IS excluded.price_cents AND unit IS excluded.unit THEN at ELSE excluded.at END,
+        percent=excluded.percent, price_cents=excluded.price_cents, unit=excluded.unit`)
       .bind(round.id, sup.id, now, L),
     db.prepare(`INSERT INTO replies(round_id,supplier_id,at,note) VALUES(?,?,?,?)`).bind(round.id, sup.id, now, note),
   ]);
@@ -184,16 +191,16 @@ async function roundDetail(db, id) {
     q(`SELECT id, name, phone, active FROM suppliers WHERE active=1
        OR id IN (SELECT supplier_id FROM replies WHERE round_id=?1) ORDER BY name COLLATE NOCASE`),
     q(`SELECT supplier_id, at, note FROM replies WHERE round_id=? ORDER BY at`),
-    q(`SELECT supplier_id, medicine_id, percent, at FROM offers WHERE round_id=?`),
+    q(`SELECT supplier_id, medicine_id, percent, price_cents, unit, at FROM offers WHERE round_id=?`),
     q(`SELECT id, name, status FROM medicines WHERE id IN (SELECT medicine_id FROM offers WHERE round_id=?1
        UNION SELECT l.medicine_id FROM order_lines l JOIN orders o ON o.id=l.order_id WHERE o.round_id=?1)`),
     q(`SELECT medicine_id, supplier_id, qty, unit, price_cents FROM picks WHERE round_id=?`),
     q(`SELECT id, supplier_id, at FROM orders WHERE round_id=? AND cancelled IS NULL ORDER BY at`),
-    q(`SELECT l.order_id, l.medicine_id, l.percent, l.qty, l.unit, l.price_cents FROM order_lines l
+    q(`SELECT l.order_id, l.medicine_id, l.percent, l.qty, l.unit, l.price_cents, l.net FROM order_lines l
        JOIN orders o ON o.id=l.order_id WHERE o.round_id=? AND o.cancelled IS NULL ORDER BY l.id`),
-    // Unit and price used last time, so they need not be typed again. (MAX makes SQLite return the newest row.)
+    // Unit and normal price used last time, so they need not be typed again. (MAX makes SQLite return the newest row.)
     q(`SELECT l.medicine_id, l.unit, l.price_cents, MAX(l.id) newest FROM order_lines l JOIN orders o ON o.id=l.order_id
-       WHERE o.cancelled IS NULL AND l.medicine_id IN (SELECT medicine_id FROM offers WHERE round_id=?)
+       WHERE o.cancelled IS NULL AND l.net=0 AND l.medicine_id IN (SELECT medicine_id FROM offers WHERE round_id=?)
        GROUP BY l.medicine_id, l.unit ORDER BY newest DESC`),
   ])).map((r) => r.results);
   if (!round[0]) throw new Oops(404, "That order was not found.");
@@ -214,7 +221,9 @@ async function placeOrder(db, roundId, b) {
     if (seen.has(m)) bad("The same medicine is in the order twice.");
     seen.add(m);
     return { m, q: int(l.qty, 1, 100000, "Please check how many you need."), u: cleanName(l.unit).slice(0, 20) || bad("Please choose a unit."),
-      c: price(l.price_cents), p: int(l.percent, 0, 100, "Please check the discount.") };
+      c: price(l.price_cents), p: okPct(l.percent) ? l.percent : bad("Please check the discount."),
+      // n=1: the supplier gave a price, and c is that price
+      n: l.net ? 1 : 0 };
   });
   const L = JSON.stringify(lines), token = randomHex(12);
   // The order is only written if every discount is still what the boss saw,
@@ -222,18 +231,19 @@ async function placeOrder(db, roundId, b) {
   const [, , , placed] = await db.batch([
     db.prepare(`INSERT INTO orders(token,round_id,supplier_id,at) SELECT ?1,?2,?3,?4 WHERE
       (SELECT COUNT(*) FROM json_each(?5) j JOIN offers f ON f.round_id=?2 AND f.supplier_id=?3
-         AND f.medicine_id=j.value->>'m' AND f.percent=j.value->>'p') = ?6
+         AND f.medicine_id=j.value->>'m' AND f.percent=j.value->>'p'
+         AND ((j.value->>'n'=0 AND f.price_cents IS NULL) OR (j.value->>'n'=1 AND f.price_cents=j.value->>'c' AND f.unit=j.value->>'u'))) = ?6
       AND NOT EXISTS (SELECT 1 FROM json_each(?5) j JOIN order_lines l ON l.medicine_id=j.value->>'m'
          JOIN orders o ON o.id=l.order_id WHERE o.round_id=?2 AND o.cancelled IS NULL)`)
       .bind(token, roundId, b.supplier_id, Date.now(), L, lines.length),
-    db.prepare(`INSERT INTO order_lines(order_id,medicine_id,percent,qty,unit,price_cents)
-      SELECT o.id, j.value->>'m', j.value->>'p', j.value->>'q', j.value->>'u', j.value->>'c'
+    db.prepare(`INSERT INTO order_lines(order_id,medicine_id,percent,qty,unit,price_cents,net)
+      SELECT o.id, j.value->>'m', j.value->>'p', j.value->>'q', j.value->>'u', j.value->>'c', j.value->>'n'
       FROM orders o, json_each(?2) j WHERE o.token=?1`).bind(token, L),
     db.prepare(`DELETE FROM picks WHERE round_id=?1 AND medicine_id IN (SELECT value->>'m' FROM json_each(?2))
       AND EXISTS (SELECT 1 FROM orders WHERE token=?3)`).bind(roundId, L, token),
     db.prepare(`SELECT id FROM orders WHERE token=?`).bind(token),
   ]);
-  if (!placed.results[0]) throw new Oops(409, "Something changed: a discount was updated or already ordered. Please check the list and try again.");
+  if (!placed.results[0]) throw new Oops(409, "Something changed: an offer was updated or already ordered. Please check the list and try again.");
   return json({ id: placed.results[0].id });
 }
 
@@ -283,9 +293,9 @@ const supplierFields = (b) => {
 
 async function report(db, from, to) {
   const [lines, offers, replies, rounds, suppliers, medicines] = (await db.batch([
-    db.prepare(`SELECT o.id order_id, o.at, o.supplier_id, l.medicine_id, l.percent, l.qty, l.unit, l.price_cents
+    db.prepare(`SELECT o.id order_id, o.at, o.supplier_id, l.medicine_id, l.percent, l.qty, l.unit, l.price_cents, l.net
       FROM order_lines l JOIN orders o ON o.id=l.order_id WHERE o.cancelled IS NULL AND o.at>=?1 AND o.at<?2 ORDER BY o.at DESC, l.id`).bind(from, to),
-    db.prepare(`SELECT f.round_id, f.supplier_id, f.medicine_id, f.percent FROM offers f
+    db.prepare(`SELECT f.round_id, f.supplier_id, f.medicine_id, f.percent, f.price_cents, f.unit FROM offers f
       JOIN rounds r ON r.id=f.round_id WHERE r.created>=?1 AND r.created<?2`).bind(from, to),
     db.prepare(`SELECT DISTINCT p.round_id, p.supplier_id FROM replies p JOIN rounds r ON r.id=p.round_id
       WHERE r.created>=?1 AND r.created<?2`).bind(from, to),
@@ -405,7 +415,16 @@ async function adminApi(req, db, path) {
 
 // ---------- entry ----------
 let ready;
-const ensureSchema = (db) => (ready ||= db.batch(SCHEMA.map((s) => db.prepare(s))).catch((e) => { ready = null; throw e; }));
+async function prepareDb(db) {
+  await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  if (await db.prepare(`SELECT 1 x FROM settings WHERE key='schema' AND value='2'`).first()) return;
+  for (const u of UPGRADES) {
+    // New databases, and a second server starting at the same moment, already have the column.
+    try { await db.prepare(u).run(); } catch (e) { if (!/duplicate column/i.test(String(e?.message))) throw e; }
+  }
+  await setSetting(db, "schema", "2").run();
+}
+const ensureSchema = (db) => (ready ||= prepareDb(db).catch((e) => { ready = null; throw e; }));
 
 export async function handleApi(req, env, auth = cookieAuth) {
   const db = env.DB, url = new URL(req.url), path = url.pathname.replace(/^\/api\//, "");

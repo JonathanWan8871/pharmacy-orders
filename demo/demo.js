@@ -40,7 +40,7 @@ db.run(`INSERT INTO settings VALUES('pw','x:x'),('name','Apotik Gamma'),('curren
 STARTER.forEach((n) => db.run(`INSERT INTO medicines(name,key) VALUES(?,?)`, [n, nameKey(n)]));
 const idOf = (n) => rows(`SELECT id FROM medicines WHERE name=?`, [n])[0].id;
 // name, usual discount from each supplier, price, unit, quantity
-const MEDS = [["Paracetamol 500mg", [15, 18, 12, null], 2500000, "Box", 10], ["Amlodipine 5mg", [22, 14, null, 17], 3600000, "Box", 6], ["Metformin 500mg", [10, 12, 16, null], 2800000, "Box", 8],
+const MEDS = [["Paracetamol 500mg", [15, 18.5, 12, null], 2500000, "Box", 10], ["Amlodipine 5mg", [22.5, 14, null, 17], 3600000, "Box", 6], ["Metformin 500mg", [10, 12, 16, null], 2800000, "Box", 8],
   ["Cetirizine 10mg", [null, 20, 25, 15], 1800000, "Box", 5], ["Amoxicillin 500mg", [28, 21, null, 24], 4400000, "Box", 4], ["Omeprazole 20mg", [19, null, 14, 23], 3300000, "Box", 6],
   ["Lactulose syrup", [null, 11, 8, 13], 3000000, "Bottle", 6], ["Simvastatin 20mg", [26, 20, 23, null], 3900000, "Box", 5]];
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -50,9 +50,9 @@ const now = Date.now(), DAY = 86400000, title = (t) => "Pesanan " + fmtDate(t);
   db.run(`INSERT INTO rounds(id,code,title,created,closed) VALUES(?,?,?,?,?)`, [r, "sample222" + (r + 1), title(t), t, t + 2 * DAY]);
   MEDS.forEach(([n, p]) => p.forEach((base, s) => {
     if (base == null || (s === 3 && k % 3 === 1)) return;
-    const pct = Math.max(1, Math.round(base - 3 + k * 0.7 + (rnd() * 6 - 3)));
+    const pct = Math.max(1, Math.round((base - 3 + k * 0.7 + (rnd() * 6 - 3)) * 2) / 2);
     offers.push([n, s + 1, pct]);
-    db.run(`INSERT INTO offers VALUES(?,?,?,?,?)`, [r, s + 1, idOf(n), pct, t + 3600000]);
+    db.run(`INSERT INTO offers(round_id,supplier_id,medicine_id,percent,at) VALUES(?,?,?,?,?)`, [r, s + 1, idOf(n), pct, t + 3600000]);
   }));
   for (const s of new Set(offers.map((o) => o[1]))) db.run(`INSERT INTO replies(round_id,supplier_id,at) VALUES(?,?,?)`, [r, s, t + 3600000]);
   for (const [n, , price, unit, qty] of MEDS) {
@@ -64,8 +64,10 @@ const now = Date.now(), DAY = 86400000, title = (t) => "Pesanan " + fmtDate(t);
 });
 const CODE = "sample2229";
 db.run(`INSERT INTO rounds(id,code,title,created) VALUES(7,?,?,?)`, [CODE, title(now), now - 60000]);
+// two suppliers give a price instead of a discount
+const PRICES = { "Cetirizine 10mg2": 1300000, "Simvastatin 20mg0": 2950000 };
 for (const s of [0, 1, 2]) await api("POST", "s/" + CODE, { supplier_id: s + 1, note: s === 1 ? "Amoxicillin beli 10 gratis 1" : "",
-  lines: MEDS.filter((m) => m[1][s] != null).map((m) => ({ name: s === 1 && m[0].startsWith("Para") ? "Paracetmol 500" : m[0], percent: m[1][s] })) });
+  lines: MEDS.filter((m) => m[1][s] != null).map((m) => ({ name: s === 1 && m[0].startsWith("Para") ? "Paracetmol 500" : m[0], ...(PRICES[m[0] + s] ? { price_cents: PRICES[m[0] + s], unit: "Box" } : { percent: m[1][s] }) })) });
 
 // ---------- two views ----------
 const $ = (id) => document.getElementById(id);

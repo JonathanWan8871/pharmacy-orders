@@ -1,5 +1,6 @@
 import { h, busy, LOGO } from "./common.js";
-import { t, count, setLang } from "./i18n.js";
+import { t, count, setLang, money, parsePrice, tooSmall, isRupiah } from "./i18n.js";
+import { parsePercent } from "./offers.js";
 import { nameKey, cleanName, searchNames } from "./names.js";
 
 // The supplier's list is kept on their own phone, so nothing is lost if they
@@ -24,14 +25,16 @@ export async function mountSupplier(root, { api, code }) {
     return;
   }
   setLang(info.lang);
-  document.title = t("Send your discounts to {0}", info.pharmacy);
+  document.title = t("Send your offers to {0}", info.pharmacy);
   if (info.closed) {
     page(info.pharmacy, info.title, h("div.talk", null, say(t("This order is closed. Thank you for your help!"))));
     return;
   }
 
   const me = () => info.suppliers.find((s) => s.id === saved.who);
-  // lines: [{name, percent, sent}] - sent is the percent the pharmacy already has
+  // lines: [{name, percent, sent}] or [{name, price, unit, sent}] - sent is what the pharmacy already has
+  const value = (l) => (l.price != null ? `${l.price}/${l.unit}` : l.percent);
+  const label = (l) => (l.price != null ? `${money(l.price, info.currency)} / ${t(l.unit)}` : l.percent + "%");
   const mine = () => (saved.by[saved.who] ||= { lines: [], removed: [], note: "", at: null });
 
   function chooseWho() {
@@ -45,7 +48,32 @@ export async function mountSupplier(root, { api, code }) {
   function chat() {
     const talk = h("div.talk", { "aria-live": "polite" });
     const name = h("input", { id: "med", autocomplete: "off", autocapitalize: "words", spellcheck: "false", enterkeyhint: "next", placeholder: t("Type medicine name"), maxlength: 120 });
-    const pct = h("input", { id: "pct", inputmode: "numeric", autocomplete: "off", enterkeyhint: "done", placeholder: "0", maxlength: 3 });
+    const pct = h("input", { id: "pct", autocomplete: "off", enterkeyhint: "done", maxlength: 16 });
+    const cur = info.currency || "", unitList = info.units;
+    const unit = h("select", { id: "unit", onchange: () => { saved.unit = unit.value; save(); } }, unitList.map((u) => h("option", { value: u, selected: u === saved.unit }, t(u))));
+    // The supplier gives either a discount or a price; the last choice is kept for the next medicine.
+    const byPct = h("button", { type: "button", onclick: () => { setMode("percent"); pct.focus(); } }, t("Discount") + " %");
+    const byPrice = h("button", { type: "button", onclick: () => { setMode("price"); pct.focus(); } }, t("Price") + (cur ? " " + cur : ""));
+    const sign = h("b", { "aria-hidden": "true" }), valueBox = h("div.pct", null, sign, pct);
+    const means = h("span.small"), per = h("div.per", null, means, h("span", null, t("per")), unit);
+    function setMode(m) {
+      if (saved.mode !== m) pct.value = "";
+      saved.mode = m; save();
+      const price = m === "price";
+      byPct.setAttribute("aria-pressed", !price); byPrice.setAttribute("aria-pressed", price);
+      valueBox.classList.toggle("price", price);
+      sign.textContent = price ? cur : "%"; per.hidden = !price;
+      // Rupiah needs letters (230rb), so it gets the normal keyboard.
+      pct.setAttribute("inputmode", price && isRupiah(cur) ? "text" : "decimal");
+      pct.setAttribute("aria-label", t(price ? "Price" : "Discount"));
+      pct.placeholder = price ? (isRupiah(cur) ? "230rb" : "0.00") : "12.5";
+      hint();
+    }
+    function hint() {
+      err.hidden = true;
+      const c = saved.mode === "price" ? parsePrice(pct.value, cur) : null;
+      means.textContent = c != null && !tooSmall(c, cur) ? "= " + money(c, cur) : "";
+    }
     const sugg = h("div.sugg", { hidden: true });
     const err = h("p.err", { role: "alert", hidden: true });
     const addBtn = h("button", { onclick: () => add() }, t("Add"));
@@ -55,14 +83,17 @@ export async function mountSupplier(root, { api, code }) {
     function add() {
       const n = cleanName(name.value), p = pct.value.trim();
       if (!nameKey(n)) return fail(t("Please type the medicine name."), name);
-      if (!/^\d{1,3}$/.test(p) || +p > 100) return fail(t("Please type the discount: a number from 0 to 100."), pct);
+      const v = saved.mode === "price" ? { price: parsePrice(p, cur), unit: unit.value } : { percent: parsePercent(p) };
+      if (v.percent === null) return fail(t("Please type the discount: a number from 0 to 100, for example 12.5."), pct);
+      if (saved.mode === "price" && (v.price == null || tooSmall(v.price, cur)))
+        return fail(isRupiah(cur) ? t("Please type the price, for example 230rb or 230.000.") : t("Please type the price, for example 12.50."), pct);
       const s = mine(), k = nameKey(n);
       const old = s.lines.find((l) => nameKey(l.name) === k);
-      if (old) { old.percent = +p; s.lines.splice(s.lines.indexOf(old), 1); s.lines.push(old); }
-      else s.lines.push({ name: n, percent: +p });
+      if (old) s.lines.splice(s.lines.indexOf(old), 1);
+      s.lines.push({ name: old?.name ?? n, sent: old?.sent, ...v });
       s.removed = s.removed.filter((r) => nameKey(r) !== k);
       save(); fail("");
-      name.value = pct.value = ""; sugg.hidden = true;
+      name.value = pct.value = ""; hint(); sugg.hidden = true;
       draw(); name.focus();
       return true;
     }
@@ -70,18 +101,21 @@ export async function mountSupplier(root, { api, code }) {
       // Typed but forgot to tap Add? Include it.
       if ((name.value.trim() || pct.value.trim()) && !add()) return;
       const s = mine();
-      const todo = s.lines.filter((l) => l.sent !== l.percent);
+      const todo = s.lines.filter((l) => l.sent !== value(l));
       if (!todo.length && !s.removed.length) return void fail(t("Please add a medicine first."), name);
       const note = root.querySelector("#note")?.value.trim() || "";
-      await api("POST", "s/" + code, { supplier_id: saved.who, lines: todo.map(({ name, percent }) => ({ name, percent })), removed: s.removed, note });
-      for (const l of todo) l.sent = l.percent;
+      await api("POST", "s/" + code, { supplier_id: saved.who, lines: todo.map(({ name, percent, price, unit }) => (price != null ? { name, price_cents: price, unit } : { name, percent })), removed: s.removed, note });
+      for (const l of todo) l.sent = value(l);
       Object.assign(s, { removed: [], note: "", at: Date.now() });
       save(); draw();
       document.activeElement?.blur();
     }
-    const bubble = (l) => h("div.me", null, h(l.sent === l.percent ? "div.bub.offer.sent" : "div.bub.offer", null,
-      h("span", null, l.name), h("mark", null, l.percent + "%"),
-      h("button", { "aria-label": t("Change {0}", l.name), onclick: () => { name.value = l.name; pct.value = l.percent; sugg.hidden = true; pct.focus(); pct.select(); } }, t("Change")),
+    const bubble = (l) => h("div.me", null, h(l.sent === value(l) ? "div.bub.offer.sent" : "div.bub.offer", null,
+      h("span", null, l.name), h("mark", null, label(l)),
+      h("button", { "aria-label": t("Change {0}", l.name), onclick: () => { name.value = l.name; setMode(l.price != null ? "price" : "percent");
+        pct.value = l.price != null ? money(l.price, "").trim() : l.percent;
+        if (l.price != null) unit.value = l.unit;
+        hint(); sugg.hidden = true; pct.focus(); pct.select(); } }, t("Change")),
       h("button", { "aria-label": t("Remove {0}", l.name), onclick: () => {
         const s = mine(); s.lines = s.lines.filter((x) => x !== l);
         if (l.sent != null) s.removed.push(l.name);
@@ -89,11 +123,11 @@ export async function mountSupplier(root, { api, code }) {
       } }, t("Remove"))));
 
     function draw() {
-      const s = mine(), done = s.lines.filter((l) => l.sent === l.percent), todo = s.lines.filter((l) => l.sent !== l.percent);
+      const s = mine(), done = s.lines.filter((l) => l.sent === value(l)), todo = s.lines.filter((l) => l.sent !== value(l));
       const typedNote = root.querySelector("#note")?.value ?? s.note;
       const pending = todo.length + s.removed.length;
       talk.replaceChildren(...[
-        say(t("Hello {0}! Look at the photo we sent you. For each medicine you have, type the name and your discount.", me().name)),
+        say(t("Hello {0}! Look at the photo we sent you. For each medicine you have, type the name and your discount or price.", me().name)),
         done.map(bubble),
         s.at && say(h("b", null, t("Thank you! We got your list.")), h("br"), t("{0} received. You can close this page, or add more below.", count(done.length, "medicine"))),
         todo.map(bubble),
@@ -114,13 +148,14 @@ export async function mountSupplier(root, { api, code }) {
     });
     name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); sugg.hidden = true; pct.focus(); } });
     pct.addEventListener("focus", () => { sugg.hidden = true; });
-    pct.addEventListener("input", () => { pct.value = pct.value.replace(/\D/g, ""); });
+    pct.addEventListener("input", hint);
     pct.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
 
     page(info.pharmacy, info.title, talk,
       h("div.compose", null, h("div", null, sugg, err,
-        h("div.add", null, h("label", null, t("Medicine"), name), h("label.pct", null, t("Discount"), pct, h("b", { "aria-hidden": "true" }, "%")), addBtn), sendBtn)),
+        h("div.add", null, h("label", null, t("Medicine"), name), h("div.give", null, h("div.seg", { role: "group", "aria-label": t("Discount or price") }, byPct, byPrice), valueBox, per), addBtn), sendBtn)),
       h("button.link", { onclick: () => { saved.who = null; save(); chooseWho(); } }, t("Not {0}?", me().name)));
+    setMode(saved.mode === "price" ? "price" : "percent");
     draw();
   }
   me() ? chat() : chooseWho();

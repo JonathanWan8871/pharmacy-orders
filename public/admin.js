@@ -1,12 +1,12 @@
 import { h, toast, copyText, busy, LOGO } from "./common.js";
 import { searchNames, similarNames } from "./names.js";
 import { t, count, units, fmtDate, fmtPrice, money as fmtMoney, parsePrice, locale, setLang, LANGS } from "./i18n.js";
+import { isPrice, rankOffers, lineTotal as net } from "./offers.js";
 import { STARTER } from "./starter.js";
 import { reportsPage } from "./reports.js";
 
 const fmtTime = (ms) => new Date(ms).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 const when = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? t("today {0}", fmtTime(ms)) : `${fmtDate(ms)}, ${fmtTime(ms)}`);
-const net = (l) => (l.price_cents == null ? null : Math.round((l.qty * l.price_cents * (100 - l.percent)) / 100));
 
 const CURRENCY = { "Asia/Kuala_Lumpur": "RM", "Asia/Kuching": "RM", "Asia/Singapore": "S$", "Asia/Jakarta": "Rp", "Asia/Makassar": "Rp", "Asia/Jayapura": "Rp", "Asia/Pontianak": "Rp", "Asia/Manila": "₱",
   "Asia/Kolkata": "₹", "Asia/Calcutta": "₹", "Asia/Bangkok": "฿", "Asia/Hong_Kong": "HK$", "Europe/London": "£", "Africa/Lagos": "₦", "America/New_York": "$" };
@@ -124,12 +124,24 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
     const sup = (i) => data.suppliers.find((s) => s.id === i);
     const pick = (m) => {
       if (!picks.has(m)) {
-        const l = data.last.find((x) => x.medicine_id === m);
-        picks.set(m, { medicine_id: m, supplier_id: null, qty: 0, unit: cfg.units.find((u) => l && t(u) === t(l.unit)) || cfg.units[0], price_cents: l?.price_cents ?? null });
+        // When a supplier gave a price, start with that unit, so that the offers can be compared.
+        const given = data.offers.find((o) => o.medicine_id === m && isPrice(o))?.unit;
+        const l = data.last.find((x) => x.medicine_id === m && (!given || same(x.unit, given))), u = l?.unit || given;
+        picks.set(m, { medicine_id: m, supplier_id: null, qty: 0, unit: cfg.units.find((x) => u && same(x, u)) || given || cfg.units[0], price_cents: l?.price_cents ?? null });
       }
       return picks.get(m);
     };
-    const offersFor = (m) => data.offers.filter((o) => o.medicine_id === m).sort((a, b) => b.percent - a.percent || a.at - b.at);
+    const same = (a, b) => t(a) === t(b); // "Bottle" and "Botol"
+    const rank = (m) => rankOffers(data.offers.filter((o) => o.medicine_id === m), pick(m), same);
+    const offersFor = (m) => rank(m).list;
+    const show = (o) => (isPrice(o) ? `${money(o.price_cents)} / ${t(o.unit)}` : o.percent + "%");
+    // What would be ordered: a supplier's price fixes the unit and the price.
+    const lineFor = (m) => {
+      const p = pick(m), c = chosen(m);
+      return isPrice(c) ? { medicine_id: m, qty: p.qty, unit: c.unit, price_cents: c.price_cents, percent: 0, net: 1 }
+        : { medicine_id: m, qty: p.qty, unit: p.unit, price_cents: p.price_cents, percent: c.percent, net: 0 };
+    };
+    const lineText = (l) => (l.net ? t("price {0}", money(l.price_cents)) : t("{0}% discount", l.percent));
     const chosen = (m) => { const o = offersFor(m); return o.find((x) => x.supplier_id === pick(m).supplier_id) || o[0]; };
 
     async function savePick(m) {
@@ -155,7 +167,7 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
         if (text === seen || v !== version || !free()) return;
         const news = next.replies.length > data.replies.length;
         data = next; seen = text; loadPicks(); draw();
-        if (news) toast(t("{0} sent discounts", sup(data.replies.at(-1).supplier_id)?.name || t("A supplier")));
+        if (news) toast(t("{0} sent offers", sup(data.replies.at(-1).supplier_id)?.name || t("A supplier")));
       } catch (e) { if (e.status === 401 && alive) start(); }
     }, 10000);
     stopPage = () => { alive = false; clearInterval(timer); for (const m of [...saving.keys()]) savePick(m).catch(() => {}); };
@@ -163,7 +175,7 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
     // step 1
     function linkCard() {
       const link = `${base}/s/${data.round.code}`;
-      const text = t("Hello, please look at the photo of the medicines we need. Tap this link to tell us which ones you have and your discount:\n{0}", link);
+      const text = t("Hello, please look at the photo of the medicines we need. Tap this link to tell us which ones you have and your discount or price:\n{0}", link);
       const replied = new Map(data.replies.map((r) => [r.supplier_id, r]));
       const copy = h("button.grow", { onclick: async () => toast((await copyText(text)) ? t("Copied. Now paste it in WhatsApp.") : link) }, t("Copy the link"));
       const notes = data.replies.filter((r) => r.note);
@@ -189,50 +201,59 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
       if (!news.length) return null;
       return h("section.warn", null, h("h2", null, t("Please check {0}", count(news.length, "new name"))),
         h("p", null, t("A supplier typed a name that is not in your list. Is it one of yours? We will remember your answer.")),
-        news.map((m) => askName(m, data.catalog, reload, data.offers.filter((o) => o.medicine_id === m.id).map((o) => `${sup(o.supplier_id)?.name} ${o.percent}%`).join(", "))));
+        news.map((m) => askName(m, data.catalog, reload, data.offers.filter((o) => o.medicine_id === m.id).map((o) => `${sup(o.supplier_id)?.name} ${show(o)}`).join(", "))));
     }
 
     function medRow(m, refresh) {
-      const p = pick(m), offers = offersFor(m), c = chosen(m), best = offers[0].percent;
+      const p = pick(m), r = rank(m), offers = r.list, c = chosen(m), fixed = isPrice(c);
+      const mixed = offers.some(isPrice) && offers.some((o) => !isPrice(o));
+      const mark = h("mark", null, show(c)), warn = h("p.small.hint");
       const others = offers.filter((o) => o !== c);
       const qty = h("input", { id: "qty-" + m, inputmode: "numeric", value: p.qty || "", placeholder: "0", "aria-label": t("How many {0}", med(m).name), maxlength: 6, autocomplete: "off", onfocus: (e) => e.target.select() });
       const total = h("p.small");
       const row = h("div.med");
       const paint = () => {
         row.classList.toggle("want", p.qty > 0);
-        const n = net({ ...p, percent: c.percent });
-        total.textContent = p.qty > 0 && n != null ? t("{0} after discount", money(n)) : "";
+        const n = net(lineFor(m)), now = rank(m);
+        total.textContent = p.qty > 0 && n != null ? (fixed ? t("Total: {0}", money(n)) : t("{0} after discount", money(n))) : "";
+        mark.classList.toggle("plain", !now.isBest(c));
+        const canFill = now.sameUnits && offers.filter(isPrice).every((o) => same(o.unit, p.unit));
+        warn.textContent = now.comparable ? "" : canFill ? t("Some suppliers gave a price and others a discount. Fill in the normal price for 1 {0} to see which is cheaper.", t(p.unit).toLowerCase())
+          : t("The prices are for different units, so please compare them yourself.");
+        warn.hidden = now.comparable;
       };
+      // A new normal price or unit can make another supplier the best one.
+      const recheck = () => { const n = chosen(m); if (n !== c) { draw(); toast(t("{0} moved to {1}", med(m).name, sup(n.supplier_id).name)); } };
       const set = (v) => { p.qty = Math.max(0, Math.min(100000, v)); qty.value = p.qty || ""; later(m); paint(); refresh(); };
       qty.addEventListener("input", () => { const v = +qty.value.replace(/\D/g, ""); p.qty = Math.min(100000, v); qty.value = v ? p.qty : ""; later(m); paint(); refresh(); });
       const unit = h("select", { id: "unit-" + m, onchange: (e) => {
         p.unit = e.target.value;
         const l = data.last.find((x) => x.medicine_id === m && t(x.unit) === t(p.unit));
         p.price_cents = l?.price_cents ?? null; cost.value = showPrice(p.price_cents);
-        later(m); paint(); refresh();
+        later(m); paint(); refresh(); recheck();
       } }, [...new Set([...cfg.units, p.unit])].filter(Boolean).map((u) => h("option", { value: u, selected: u === p.unit }, t(u))));
       const cost = h("input", { id: "price-" + m, inputmode: "decimal", placeholder: t("optional"), autocomplete: "off", value: showPrice(p.price_cents), oninput: (e) => {
         p.price_cents = parsePrice(e.target.value, cfg.currency);
         e.target.setAttribute("aria-invalid", !!e.target.value.trim() && p.price_cents == null); later(m); paint(); refresh();
-      }, onblur: (e) => { if (p.price_cents != null) e.target.value = showPrice(p.price_cents); } });
+      }, onchange: recheck, onblur: (e) => { if (p.price_cents != null) e.target.value = showPrice(p.price_cents); } });
       row.append(...[
-        h("div.row.between", null, h("span.name", null, med(m).name), h("mark", null, c.percent + "%")),
+        h("div.row.between", null, h("span.name", null, med(m).name), mark),
         others.length > 0 && h("details", null,
-          h("summary.small", null, c.percent < best ? t("Best is {0}% from {1}", best, sup(offers[0].supplier_id).name) : t("Others: {0}", others.map((o) => `${sup(o.supplier_id).name} ${o.percent}%`).join(", "))),
+          h("summary.small", null, r.comparable && !r.isBest(c) ? t("Best is {0} from {1}", show(offers[0]), sup(offers[0].supplier_id).name) : t("Others: {0}", others.map((o) => `${sup(o.supplier_id).name} ${show(o)}`).join(", "))),
           h("div.stack", { style: "gap:8px" }, others.map((o) => h("button.choice", { onclick: () => { p.supplier_id = o === offers[0] ? null : o.supplier_id; later(m); draw(); toast(t("{0} moved to {1}", med(m).name, sup(o.supplier_id).name)); } },
-            h("span", null, t("Buy from {0}", sup(o.supplier_id).name)), h("span", null, o.percent + "%"))))),
+            h("span", null, t("Buy from {0}", sup(o.supplier_id).name)), h("span", null, show(o)))))), warn,
         h("div.want-row", null,
           h("div", null, h("label", { for: "qty-" + m, style: "margin-bottom:6px" }, t("How many")), h("div.step", null,
             h("button", { "aria-label": t("Less"), onclick: () => set(p.qty - 1) }, "−"), qty, h("button", { "aria-label": t("More"), onclick: () => set(p.qty + 1) }, "+"))),
-          h("label.f-unit", null, t("Unit"), unit),
-          h("label.f-price", null, t("Price for 1"), cost)), total].filter(Boolean));
+          (!fixed || mixed) && h("label.f-unit", null, t("Unit"), unit),
+          (!fixed || mixed) && h("label.f-price", null, mixed ? t("Normal price for 1") : t("Price for 1"), cost)), total].filter(Boolean));
       paint();
       return row;
     }
 
     function supplierCard(s, meds) {
       const total = h("b"), btn = h("button.main", { onclick: () => busy(btn, async () => {
-        const lines = meds.filter((m) => pick(m).qty > 0).map((m) => ({ medicine_id: m, qty: pick(m).qty, unit: pick(m).unit, price_cents: pick(m).price_cents, percent: chosen(m).percent }));
+        const lines = meds.filter((m) => pick(m).qty > 0).map(lineFor);
         if (!lines.length) return void toast("Put how many you need first.");
         try {
           await Promise.all([...saving.keys()].map(savePick));
@@ -242,7 +263,7 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
         } catch (e) { if (e.status === 409) await reload(); throw e; }
       }) });
       const refresh = () => {
-        const w = meds.filter((m) => pick(m).qty > 0), sums = w.map((m) => net({ ...pick(m), percent: chosen(m).percent }));
+        const w = meds.filter((m) => pick(m).qty > 0), sums = w.map((m) => net(lineFor(m)));
         btn.textContent = t("Send order to {0}", s.name) + (w.length ? ` (${w.length})` : "");
         total.textContent = w.length && sums.every((x) => x != null) ? t("Total {0}", money(sums.reduce((a, b) => a + b, 0))) : "";
       };
@@ -255,7 +276,7 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
     function message(o) {
       const s = sup(o.supplier_id);
       const text = t("Hello {0},\n\nWe would like to order:\n\n", s.name) +
-        o.lines.map((l, i) => `${i + 1}. ${med(l.medicine_id).name}: ${units(l.qty, l.unit)} (${t("{0}% discount", l.percent)})`).join("\n") +
+        o.lines.map((l, i) => `${i + 1}. ${med(l.medicine_id).name}: ${units(l.qty, l.unit)} (${lineText(l)})`).join("\n") +
         t("\n\nPlease confirm. Thank you.\n") + cfg.name;
       const box = h("textarea", { id: "msg", rows: Math.min(14, o.lines.length + 9), "aria-label": t("Message"), value: text });
       const wa = h("a.btn.grow", { target: "_blank", rel: "noopener" }, t("Open WhatsApp"));
@@ -275,20 +296,20 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
             busy(c, async () => { await api("POST", `orders/${o.id}/cancel`); await reload(); });
         } }, t("Cancel order"));
         return h("div.stack", { style: "gap:6px" }, h("div.row.between", null, h("h3", null, sup(o.supplier_id).name), h("span.hint", null, when(o.at))),
-          o.lines.map((l) => h("p", null, `${med(l.medicine_id).name}: ${units(l.qty, l.unit)}, ${l.percent}%`)),
+          o.lines.map((l) => h("p", null, `${med(l.medicine_id).name}: ${units(l.qty, l.unit)}, ${lineText(l)}`)),
           h("div.row", null, h("button.link", { onclick: () => message(o) }, t("Show message")), c));
       })));
     }
 
     function compareTable(meds) {
       const sups = data.suppliers.filter((s) => data.offers.some((o) => o.supplier_id === s.id));
-      return h("div.scroll", { tabindex: "0", role: "region", "aria-label": t("All discounts") }, h("table.cmp", null,
+      return h("div.scroll", { tabindex: "0", role: "region", "aria-label": t("All offers") }, h("table.cmp", null,
         h("thead", null, h("tr", null, h("th", null, t("Medicine")), sups.map((s) => h("th.num", null, s.name)))),
         h("tbody", null, meds.map((m) => {
-          const o = offersFor(m), best = o[0].percent;
+          const r = rank(m), o = r.list;
           return h("tr", null, h("td", null, med(m).name), sups.map((s) => {
             const x = o.find((y) => y.supplier_id === s.id);
-            return h("td.num", null, !x ? h("span.hint", null, "–") : x.percent === best ? h("mark", null, x.percent + "%") : x.percent + "%");
+            return h("td.num", null, !x ? h("span.hint", null, "–") : o.length > 0 && r.isBest(x) ? h("mark", null, show(x)) : show(x));
           }));
         }))));
     }
@@ -302,17 +323,17 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
       const cards = [...groups].sort((a, b) => b[1].length - a[1].length || sup(a[0]).name.localeCompare(sup(b[0]).name));
       const tab = (v, label) => h("button", { "aria-pressed": String(view === v), onclick: () => { view = v; draw(); } }, label);
       const close = h("button", { onclick: async () => {
-        if (!data.round.closed && !(await confirmBox(t("Close this order?"), t("Suppliers can no longer send discounts with this link. You can open it again later."), t("Yes, close it")))) return;
+        if (!data.round.closed && !(await confirmBox(t("Close this order?"), t("Suppliers can no longer send offers with this link. You can open it again later."), t("Yes, close it")))) return;
         busy(close, async () => { await api("PATCH", "rounds/" + id, { closed: !data.round.closed }); await reload(); });
       } }, data.round.closed ? t("Open this order again") : t("Close this order"));
       el.replaceChildren(...[
         h("div", null, h("a", { href: "#orders", style: "color:var(--green);font-weight:700;display:inline-block;padding:8px 0" }, t("‹ All orders")), h("div.row.between", null, h("h1", null, data.round.title),
           h("button.link", { onclick: () => { const box = h("input", { id: "title", value: data.round.title, maxlength: 60 }); formBox(t("Change the name"), h("label", null, t("Name"), box), t("Save"), async () => { await api("PATCH", "rounds/" + id, { title: box.value }); await reload(); }); } }, t("Rename")))),
         linkCard(), checkNames(),
-        every.length > 0 && h("section.stack", null, h("div.row.between", null, h("h2", null, view === "best" ? t("Best discounts") : t("All discounts")), h("div.seg", null, tab("best", t("Best only")), tab("all", t("Compare all")))),
-          view === "all" ? compareTable(every) : cards.length ? [h("p", null, t("Each medicine is under the supplier with the best discount. Put how many you need, then send.")), cards.map(([s, meds]) => supplierCard(sup(s), meds))]
+        every.length > 0 && h("section.stack", null, h("div.row.between", null, h("h2", null, view === "best" ? t("Best offers") : t("All offers")), h("div.seg", null, tab("best", t("Best only")), tab("all", t("Compare all")))),
+          view === "all" ? compareTable(every) : cards.length ? [h("p", null, t("Each medicine is under the supplier with the best offer. Put how many you need, then send.")), cards.map(([s, meds]) => supplierCard(sup(s), meds))]
             : h("p", null, t("Everything here is ordered."))),
-        !every.length && h("p.card", null, t("The best discounts will appear here when suppliers reply. This page updates by itself.")),
+        !every.length && h("p.card", null, t("The best offers will appear here when suppliers reply. This page updates by itself.")),
         doneSection(), h("div", null, close)].filter(Boolean));
     }
     draw();

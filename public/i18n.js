@@ -12,23 +12,43 @@ const id = {
   "Box": "Box", "Strip": "Strip", "Bottle": "Botol",
   // supplier page
   "Pharmacy": "Apotek",
-  "Send your discounts": "Kirim diskon Anda", "Send your discounts to {0}": "Kirim diskon Anda ke {0}",
+  "Send your offers to {0}": "Kirim penawaran Anda ke {0}",
   "This order is closed. Thank you for your help!": "Pesanan ini sudah ditutup. Terima kasih atas bantuannya!",
   "Hello! Please tap your name.": "Halo! Silakan pilih nama Anda.",
   "Not in the list? Please ask the pharmacy to add you.": "Nama Anda tidak ada? Silakan minta apotek untuk menambahkan.",
   "The pharmacy has not added any suppliers yet.": "Apotek belum menambahkan supplier.",
   "Type medicine name": "Ketik nama obat", "Add": "Tambah",
   "Please type the medicine name.": "Silakan ketik nama obat.",
-  "Please type the discount: a number from 0 to 100.": "Silakan isi diskon: angka 0 sampai 100.",
   "Please add a medicine first.": "Silakan tambahkan obat dulu.",
   "Change": "Ubah", "Change {0}": "Ubah {0}", "Remove": "Hapus", "Remove {0}": "Hapus {0}",
-  "Hello {0}! Look at the photo we sent you. For each medicine you have, type the name and your discount.": "Halo {0}! Silakan lihat foto yang kami kirim. Untuk setiap obat yang tersedia, ketik nama obat dan diskonnya.",
   "Thank you! We got your list.": "Terima kasih! Daftar Anda sudah kami terima.",
   "{0} received. You can close this page, or add more below.": "{0} diterima. Anda boleh menutup halaman ini, atau tambah lagi di bawah.",
   "Take away: {0}": "Dihapus: {0}",
   "Message to the pharmacy (if any)": "Pesan untuk apotek (jika ada)", "Example: buy 10 free 1": "Contoh: beli 10 gratis 1",
   "Send {0}": "Kirim {0}", "Send changes": "Kirim perubahan",
   "Medicine": "Obat", "Discount": "Diskon", "Not {0}?": "Bukan {0}?",
+  // discount or price
+  "Hello {0}! Look at the photo we sent you. For each medicine you have, type the name and your discount or price.": "Halo {0}! Silakan lihat foto yang kami kirim. Untuk setiap obat yang tersedia, ketik nama obat, lalu diskon atau harganya.",
+  "Please type the discount: a number from 0 to 100, for example 12.5.": "Silakan isi diskon: angka 0 sampai 100, misalnya 12.5.",
+  "Please type the price, for example 230rb or 230.000.": "Silakan isi harga, misalnya 230rb atau 230.000.",
+  "Please type the price, for example 12.50.": "Silakan isi harga, misalnya 12.50.",
+  "Price": "Harga",
+  "per": "per",
+  "Discount or price": "Diskon atau harga",
+  "Please check the price for {0}.": "Mohon periksa harga untuk {0}.",
+  "Best offers": "Penawaran terbaik",
+  "All offers": "Semua penawaran",
+  "Each medicine is under the supplier with the best offer. Put how many you need, then send.": "Setiap obat ada di bawah supplier dengan penawaran terbaik. Isi jumlahnya, lalu kirim.",
+  "The best offers will appear here when suppliers reply. This page updates by itself.": "Penawaran terbaik akan muncul di sini setelah supplier membalas. Halaman ini diperbarui otomatis.",
+  "Best is {0} from {1}": "Terbaik {0} dari {1}",
+  "Some suppliers gave a price and others a discount. Fill in the normal price for 1 {0} to see which is cheaper.": "Ada supplier yang memberi harga dan ada yang memberi diskon. Isi harga normal per {0} untuk melihat mana yang lebih murah.",
+  "The prices are for different units, so please compare them yourself.": "Satuan harganya berbeda, jadi mohon bandingkan sendiri.",
+  "Normal price for 1": "Harga normal satuan",
+  "Total: {0}": "Total: {0}",
+  "price {0}": "harga {0}",
+  "Lowest price for {0}, per {1}": "Harga terendah untuk {0}, per {1}",
+  "{0} items were bought at a price from the supplier, so they are not in the discount figures.": "{0} item dibeli dengan harga dari supplier, jadi tidak masuk dalam angka diskon.",
+  "No discounts for this choice, only prices.": "Tidak ada diskon untuk pilihan ini, hanya harga.",
   // dialogs, setup, login
   "No, go back": "Tidak, kembali", "Cancel": "Batal", "Close": "Tutup", "Save": "Simpan", "Saved": "Tersimpan",
   "Start": "Mulai", "Log in": "Masuk", "Log out": "Keluar",
@@ -40,7 +60,7 @@ const id = {
   "{0} replied, {1}": "{0} membalas, {1}", "No replies yet": "Belum ada balasan", ", {0} sent": ", {0} terkirim",
   "Closed": "Ditutup", "Open": "Dibuka",
   "Tap the button above to get a link you can send to your suppliers.": "Tekan tombol di atas untuk mendapat link yang bisa dikirim ke supplier.",
-  "Hello, please look at the photo of the medicines we need. Tap this link to tell us which ones you have and your discount:\n{0}": "Halo, mohon lihat foto obat yang kami butuhkan. Tekan link ini untuk mengisi obat yang tersedia dan diskonnya:\n{0}",
+  "Hello, please look at the photo of the medicines we need. Tap this link to tell us which ones you have and your discount or price:\n{0}": "Halo, mohon lihat foto obat yang kami butuhkan. Tekan link ini untuk mengisi obat yang tersedia dan diskon atau harganya:\n{0}",
   "Copied. Now paste it in WhatsApp.": "Tersalin. Sekarang tempel di WhatsApp.", "Copy the link": "Salin link",
   "Send your photos in WhatsApp as usual, then send this link.": "Kirim foto lewat WhatsApp seperti biasa, lalu kirim link ini.",
   "Send link on WhatsApp": "Kirim link lewat WhatsApp", "See what the supplier sees": "Lihat tampilan supplier",
@@ -51,10 +71,10 @@ const id = {
   "Please check {0}": "Mohon periksa {0}",
   "A supplier typed a name that is not in your list. Is it one of yours? We will remember your answer.": "Supplier mengetik nama yang tidak ada di daftar Anda. Apakah ini obat yang sudah ada? Jawaban Anda akan diingat.",
   "How many {0}": "Jumlah {0}", "How many": "Jumlah", "Less": "Kurang", "More": "Tambah", "Unit": "Satuan", "Price for 1": "Harga satuan", "optional": "opsional",
-  "{0} after discount": "{0} setelah diskon", "Best is {0}% from {1}": "Terbaik {0}% dari {1}", "Others: {0}": "Lainnya: {0}",
+  "{0} after discount": "{0} setelah diskon", "Others: {0}": "Lainnya: {0}",
   "{0} moved to {1}": "{0} dipindah ke {1}", "Buy from {0}": "Beli dari {0}",
   "Put how many you need first.": "Isi jumlah yang dibutuhkan dulu.",
-  "Send order to {0}": "Kirim pesanan ke {0}", "Total {0}": "Total {0}", "A supplier": "Supplier", "{0} sent discounts": "{0} mengirim diskon",
+  "Send order to {0}": "Kirim pesanan ke {0}", "Total {0}": "Total {0}", "A supplier": "Supplier", "{0} sent offers": "{0} mengirim penawaran",
   "Hello {0},\n\nWe would like to order:\n\n": "Halo {0},\n\nKami ingin memesan:\n\n",
   "{0}% discount": "diskon {0}%", "\n\nPlease confirm. Thank you.\n": "\n\nMohon konfirmasinya. Terima kasih.\n",
   "Message": "Pesan", "Open WhatsApp": "Buka WhatsApp", "Order for {0}": "Pesanan untuk {0}",
@@ -62,15 +82,12 @@ const id = {
   "Press and hold the message to copy it.": "Tekan dan tahan pesan untuk menyalinnya.", "Copy message": "Salin pesan",
   "Cancel this order?": "Batalkan pesanan ini?",
   "The medicines go back to the list. If you already sent the message, please tell {0} too.": "Obat akan kembali ke daftar. Jika pesan sudah terkirim, mohon beri tahu {0} juga.",
-  "Yes, cancel it": "Ya, batalkan", "Cancel order": "Batalkan pesanan", "Show message": "Lihat pesan", "Already ordered": "Sudah dipesan",
-  "All discounts": "Semua diskon", "none": "tidak ada", "Best discounts": "Diskon terbaik", "Best only": "Terbaik", "Compare all": "Bandingkan semua",
+  "Yes, cancel it": "Ya, batalkan", "Cancel order": "Batalkan pesanan", "Show message": "Lihat pesan", "Already ordered": "Sudah dipesan", "none": "tidak ada", "Best only": "Terbaik", "Compare all": "Bandingkan semua",
   "Close this order?": "Tutup pesanan ini?",
-  "Suppliers can no longer send discounts with this link. You can open it again later.": "Supplier tidak bisa lagi mengirim diskon lewat link ini. Anda bisa membukanya lagi nanti.",
+  "Suppliers can no longer send offers with this link. You can open it again later.": "Supplier tidak bisa lagi mengirim penawaran lewat link ini. Anda bisa membukanya lagi nanti.",
   "Yes, close it": "Ya, tutup", "Open this order again": "Buka lagi pesanan ini", "Close this order": "Tutup pesanan ini",
   "‹ All orders": "‹ Semua pesanan", "Rename": "Ganti nama", "Change the name": "Ganti nama", "Name": "Nama",
-  "Each medicine is under the supplier with the best discount. Put how many you need, then send.": "Setiap obat ada di bawah supplier dengan diskon terbaik. Isi jumlahnya, lalu kirim.",
   "Everything here is ordered.": "Semua obat di sini sudah dipesan.",
-  "The best discounts will appear here when suppliers reply. This page updates by itself.": "Diskon terbaik akan muncul di sini setelah supplier membalas. Halaman ini diperbarui otomatis.",
   "Same medicine?": "Obat yang sama?",
   "“{0}” is the same as “{1}”. Please make sure the strength is the same too.": "“{0}” sama dengan “{1}”. Pastikan dosisnya juga sama.",
   "Yes, same medicine": "Ya, obat yang sama", "Type to search your list": "Ketik untuk mencari di daftar", "Search your list": "Cari di daftar",
@@ -97,8 +114,7 @@ const id = {
   "Nothing here for this period yet. Reports fill up as suppliers reply and you send orders.": "Belum ada data untuk periode ini. Laporan akan terisi saat supplier membalas dan pesanan dikirim.",
   "All medicines": "Semua obat", "Best of all suppliers": "Terbaik dari semua supplier",
   "{0}: average discount for all medicines": "{0}: rata-rata diskon semua obat", "{0}: discount for {1}": "{0}: diskon {1}",
-  "Best discount for {0}": "Diskon terbaik untuk {0}", "Average best discount for all medicines": "Rata-rata diskon terbaik semua obat",
-  "No discounts for this choice.": "Tidak ada diskon untuk pilihan ini.", "Show as a table": "Lihat sebagai tabel", "Order": "Pesanan", "Supplier": "Supplier", "various": "beberapa",
+  "Best discount for {0}": "Diskon terbaik untuk {0}", "Average best discount for all medicines": "Rata-rata diskon terbaik semua obat", "Show as a table": "Lihat sebagai tabel", "Order": "Pesanan", "Supplier": "Supplier", "various": "beberapa",
   "Date": "Tanggal", "Quantity": "Jumlah", "Discount %": "Diskon %", "Total after discount": "Total setelah diskon",
   "Download for Excel": "Unduh untuk Excel", "purchases": "pembelian", "Total paid": "Total dibayar", "Show all {0}": "Lihat semua {0}",
   "Saved by discounts": "Hemat dari diskon", "Average discount bought at": "Rata-rata diskon pembelian", "Orders sent": "Pesanan terkirim",
@@ -114,7 +130,7 @@ const id = {
   "This order is already closed. Please contact the pharmacy.": "Pesanan ini sudah ditutup. Silakan hubungi apotek.",
   "Please choose your name again.": "Silakan pilih nama Anda lagi.", "Please add at least one medicine.": "Silakan tambahkan minimal satu obat.", "One medicine has no name.": "Ada obat yang belum diberi nama.",
   "That order was not found.": "Pesanan tidak ditemukan.", "The same medicine is in the order twice.": "Ada obat yang sama dua kali dalam pesanan.", "Please choose a unit.": "Silakan pilih satuan.",
-  "Something changed: a discount was updated or already ordered. Please check the list and try again.": "Ada perubahan: diskon diperbarui atau obat sudah dipesan. Mohon periksa daftar dan coba lagi.",
+  "Something changed: an offer was updated or already ordered. Please check the list and try again.": "Ada perubahan: penawaran diperbarui atau obat sudah dipesan. Mohon periksa daftar dan coba lagi.",
   "Please choose a different medicine.": "Silakan pilih obat lain.", "That medicine was not found.": "Obat tidak ditemukan.", "\"{0}\" is already used by another medicine.": "\"{0}\" sudah dipakai obat lain.",
   "Please type the supplier's name.": "Silakan isi nama supplier.", "Start the phone number with the country code, for example 62 for Indonesia.": "Awali nomor telepon dengan kode negara, misalnya 62 untuk Indonesia.",
   "Please type a name.": "Silakan isi nama.", "{0} is already in your list.": "{0} sudah ada di daftar.",
@@ -146,10 +162,23 @@ export const fmtPrice = (cents, cur) => {
   return (cents / 100).toLocaleString(d ? "en" : "id-ID", { minimumFractionDigits: d, maximumFractionDigits: d });
 };
 export const money = (cents, cur) => (cur ? cur + " " : "") + fmtPrice(cents, cur);
-// Returns cents, or null when it is empty or not a price.
+// Returns cents, or null when it is empty or not a price. Rupiah also accepts 230rb, 230k, 1,5jt.
 export function parsePrice(text, cur) {
-  const s = String(text).trim();
-  if (whole(cur)) return /^(\d{1,10}|\d{1,3}(\.\d{3})+)$/.test(s) && s.length < 14 ? +s.replaceAll(".", "") * 100 : null;
+  const s = String(text).trim().toLowerCase();
+  if (whole(cur)) {
+    const m = /^(?:rp\.?\s*)?([\d.,]+)\s*(rb|ribu|k|jt|juta)?$/.exec(s);
+    if (!m) return null;
+    const n = m[1], x = { rb: 1e3, ribu: 1e3, k: 1e3, jt: 1e6, juta: 1e6 }[m[2]];
+    const grouped = /^\d{1,3}(\.\d{3})+$/.test(n);
+    let v = null;
+    if (/^\d{1,10}$/.test(n)) v = +n * (x || 1);
+    else if (grouped && x !== 1e6) v = +n.replaceAll(".", "") * (x || 1);
+    else if (x && /^\d{1,6}[.,]\d{1,3}$/.test(n)) v = Math.round(+n.replace(",", ".") * x);
+    return v == null || v > 1e10 ? null : v * 100;
+  }
   const v = s.replace(",", ".");
   return /^\d{1,8}(\.\d{0,2})?$/.test(v) ? Math.round(+v * 100) : null;
 }
+// A supplier who types 230 almost certainly means 230rb.
+export const tooSmall = (cents, cur) => cents < (whole(cur) ? 100000 : 1);
+export const isRupiah = whole;
