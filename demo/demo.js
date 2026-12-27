@@ -6,6 +6,7 @@ import { mountSupplier } from "../public/supplier.js";
 import { SCHEMA } from "../src/schema.js";
 import { STARTER } from "../public/starter.js";
 import { fmtDate } from "../public/i18n.js";
+import { dayOf } from "../public/day.js";
 import { nameKey } from "../public/names.js";
 
 const SQL = await initSqlJs(), db = new SQL.Database();
@@ -35,7 +36,7 @@ async function api(method, path, data) {
 
 // ---------- sample data ----------
 SCHEMA.forEach((s) => db.run(s));
-db.run(`INSERT INTO settings VALUES('pw','x:x'),('name','Apotik Gamma'),('currency','Rp')`);
+db.run(`INSERT INTO settings VALUES('pw','x:x'),('link','sample2229'),('name','Apotik Gamma'),('currency','Rp')`);
 ["Budi", "Sari", "Hendra", "Dewi"].forEach((n) => db.run(`INSERT INTO suppliers(name,key) VALUES(?,?)`, [n, nameKey(n)]));
 STARTER.forEach((n) => db.run(`INSERT INTO medicines(name,key) VALUES(?,?)`, [n, nameKey(n)]));
 const idOf = (n) => rows(`SELECT id FROM medicines WHERE name=?`, [n])[0].id;
@@ -47,7 +48,7 @@ let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 214748364
 const now = Date.now(), DAY = 86400000, title = (t) => "Pesanan " + fmtDate(t);
 [84, 70, 55, 41, 27, 13].forEach((ago, k) => {
   const t = now - ago * DAY, r = k + 1, offers = [];
-  db.run(`INSERT INTO rounds(id,code,title,created,closed) VALUES(?,?,?,?,?)`, [r, "sample222" + (r + 1), title(t), t, t + 2 * DAY]);
+  db.run(`INSERT INTO rounds(id,code,title,created,closed,day) VALUES(?,?,?,?,?,?)`, [r, "sample222" + (r + 1), title(t), t, t + 2 * DAY, dayOf(t)]);
   MEDS.forEach(([n, p]) => p.forEach((base, s) => {
     if (base == null || (s === 3 && k % 3 === 1)) return;
     const pct = Math.max(1, Math.round((base - 3 + k * 0.7 + (rnd() * 6 - 3)) * 2) / 2);
@@ -63,7 +64,7 @@ const now = Date.now(), DAY = 86400000, title = (t) => "Pesanan " + fmtDate(t);
   }
 });
 const CODE = "sample2229";
-db.run(`INSERT INTO rounds(id,code,title,created) VALUES(7,?,?,?)`, [CODE, title(now), now - 60000]);
+db.run(`INSERT INTO rounds(id,code,title,created,day) VALUES(7,?,?,?,?)`, ["hiddenday2", title(now), now - 60000, dayOf(now)]);
 // two suppliers give a price instead of a discount
 const PRICES = { "Cetirizine 10mg2": 1300000, "Simvastatin 20mg0": 2950000 };
 for (const s of [0, 1, 2]) await api("POST", "s/" + CODE, { supplier_id: s + 1, note: s === 1 ? "Amoxicillin beli 10 gratis 1" : "",
@@ -81,6 +82,6 @@ async function show(which) {
 $("t-shop").onclick = () => show("shop");
 $("t-sup").onclick = () => show("sup");
 try { localStorage.removeItem("offers:" + CODE); } catch {}
-if (!location.hash) { try { history.replaceState(null, "", "#order-7"); } catch { location.hash = "order-7"; } }
+if (!location.hash) { try { history.replaceState(null, "", "#orders"); } catch { location.hash = "orders"; } }
 $("wait").remove();
 await mountAdmin($("shop"), { api, base: "https://your-pharmacy.example", demo: true, onLink: (c) => { code = c; show("sup"); } });

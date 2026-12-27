@@ -49,6 +49,7 @@ nav.tabs a[aria-current]{color:var(--green-dark);border-color:var(--green);backg
 .list{border-top:2px solid var(--line)}
 .list>*{border-bottom:2px solid var(--line);padding:14px 0}
 a.item{display:flex;justify-content:space-between;align-items:center;gap:12px;color:inherit;text-decoration:none;padding:18px 8px}
+a.item>.row{flex:none;flex-wrap:nowrap}
 a.item:hover{background:var(--wash)}
 .arrow{font-size:30px;color:var(--green);line-height:1}
 .pill{display:inline-block;padding:3px 12px;border-radius:99px;background:var(--wash);font-weight:700;font-size:16px}
@@ -99,7 +100,8 @@ summary{cursor:pointer;font-weight:700;color:var(--green);padding:10px 0}
 .chat{height:100dvh;display:grid;grid-template-rows:auto 1fr auto;background:var(--chat)}
 .chat>header{background:#fff;border-bottom:2px solid var(--line);padding:12px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:68px}
 .chat>header b{display:block;font-size:18px;line-height:1.2}
-.chat>header .link{flex:none}
+.chat>header{flex-wrap:wrap}.chat>header .brand{flex:1 1 100%;justify-content:space-between}
+.who-am-i{display:flex;align-items:center;gap:12px;width:100%;max-width:680px}.who-am-i span{flex:none}.who-am-i select{margin:0;min-height:50px;font-weight:700;border-color:var(--green)}
 .talk{overflow-y:auto;padding:18px 14px;display:flex;flex-direction:column;gap:12px}
 .talk>*{width:100%;max-width:680px;margin-inline:auto;display:flex;flex-direction:column;flex:none}
 .bub{max-width:88%;width:fit-content;padding:12px 16px;border-radius:4px 16px 16px;background:#fff;align-self:flex-start;overflow-wrap:anywhere}

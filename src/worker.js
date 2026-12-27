@@ -1,5 +1,6 @@
 import { SCHEMA, UPGRADES } from "./schema.js";
 import { tr, LANGS, DEFAULT_LANG } from "../public/i18n.js";
+import { dayOf, dayBefore, dayEnd, dayName } from "../public/day.js";
 import { nameKey, cleanName } from "../public/names.js";
 
 // Lists are passed to SQL as one JSON value (json_each) so that a long list is
@@ -68,7 +69,7 @@ async function getSettings(db) {
   const rows = await all(db.prepare(`SELECT key, value FROM settings`));
   const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   return {
-    pw: s.pw, name: s.name ?? DEFAULTS.name, currency: s.currency ?? DEFAULTS.currency,
+    pw: s.pw, link: s.link, name: s.name ?? DEFAULTS.name, currency: s.currency ?? DEFAULTS.currency,
     lang: LANGS[s.lang] ? s.lang : DEFAULT_LANG,
     units: s.units ? JSON.parse(s.units) : DEFAULTS.units,
   };
@@ -110,13 +111,27 @@ async function startSession(req, db) {
 }
 
 // ---------- supplier side (no login; the link's code is the key) ----------
+const orderTitle = (day, lang) => tr(lang, "Order {0}", dayName(day, lang === "id" ? "id-ID" : "en-GB"));
+
+// The permanent link always leads to one day's order. It is only written when the first supplier replies,
+// so days without replies leave nothing behind.
+async function dayRound(db, day, lang, create) {
+  const find = () => db.prepare(`SELECT id, title, closed, day FROM rounds WHERE day=?`).bind(day).first();
+  const found = await find();
+  if (found || !create) return found || { title: orderTitle(day, lang), closed: null, day };
+  await db.prepare(`INSERT INTO rounds(code,title,created,day) VALUES(?,?,?,?) ON CONFLICT(day) DO NOTHING`)
+    .bind(linkCode(), orderTitle(day, lang), Math.min(Date.now(), dayEnd(day) - 1), day).run();
+  return find();
+}
+
 async function supplierApi(req, db, code) {
-  const round = await db.prepare(`SELECT id, title, closed FROM rounds WHERE code=?`).bind(code).first();
+  const own = await getSettings(db), daily = code === own.link;
+  let round = daily ? await dayRound(db, dayOf(), own.lang) : await db.prepare(`SELECT id, title, closed FROM rounds WHERE code=? AND day IS NULL`).bind(code).first();
   if (!round) throw new Oops(404, "This link does not work. Please ask the pharmacy for a new link.");
 
   if (req.method === "GET") {
-    const s = await getSettings(db);
-    if (round.closed) return json({ lang: s.lang, pharmacy: s.name, title: round.title, closed: true });
+    const s = own;
+    if (round.closed) return json({ lang: s.lang, pharmacy: s.name, title: round.title, day: round.day, closed: true });
     // Never send other suppliers' discounts here: everyone with the link can read this.
     const [suppliers, medicines, aliases] = await Promise.all([
       all(db.prepare(`SELECT id, name FROM suppliers WHERE active=1 ORDER BY name COLLATE NOCASE`)),
@@ -125,11 +140,13 @@ async function supplierApi(req, db, code) {
     ]);
     const byId = new Map(medicines.map((m) => [m.id, { name: m.name }]));
     for (const a of aliases) { const m = byId.get(a.medicine_id); if (m) (m.other ||= []).push(a.name); }
-    return json({ lang: s.lang, pharmacy: s.name, title: round.title, closed: false, suppliers, currency: s.currency, units: s.units, medicines: [...byId.values()] });
+    return json({ lang: s.lang, pharmacy: s.name, title: round.title, day: round.day, closed: false, suppliers, currency: s.currency, units: s.units, medicines: [...byId.values()] });
   }
   if (req.method !== "POST") throw new Oops(405, "Not allowed.");
 
   const b = await body(req);
+  // A page opened before midnight and sent just after it still belongs to the day it shows.
+  if (daily && b.day === dayBefore(round.day)) round = await dayRound(db, b.day, own.lang);
   if (round.closed) throw new Oops(409, "This order is already closed. Please contact the pharmacy.");
   const sup = Number.isInteger(b.supplier_id) &&
     (await db.prepare(`SELECT id FROM suppliers WHERE id=? AND active=1`).bind(b.supplier_id).first());
@@ -151,6 +168,7 @@ async function supplierApi(req, db, code) {
   if (!lines.size && !removed.length) bad("Please add at least one medicine.");
   const note = String(b.note ?? "").trim().slice(0, 500);
   const L = JSON.stringify([...lines.values()]), now = Date.now();
+  if (daily && !round.id) round = await dayRound(db, round.day, own.lang, true);
 
   await db.batch([
     // Names we have never seen are kept as 'new' for the pharmacy to check.
@@ -170,7 +188,7 @@ async function supplierApi(req, db, code) {
       .bind(round.id, sup.id, now, L),
     db.prepare(`INSERT INTO replies(round_id,supplier_id,at,note) VALUES(?,?,?,?)`).bind(round.id, sup.id, now, note),
   ]);
-  return json({ ok: true, count: lines.size });
+  return json({ ok: true, count: lines.size, day: round.day });
 }
 
 // ---------- pharmacy side (login needed) ----------
@@ -187,7 +205,7 @@ async function medicineList(db) {
 async function roundDetail(db, id) {
   const q = (sql) => db.prepare(sql).bind(id);
   const [round, suppliers, replies, offers, medicines, picks, orders, lines, last] = (await db.batch([
-    q(`SELECT id, code, title, created, closed FROM rounds WHERE id=?`),
+    q(`SELECT id, code, title, created, closed, day FROM rounds WHERE id=?`),
     q(`SELECT id, name, phone, active FROM suppliers WHERE active=1
        OR id IN (SELECT supplier_id FROM replies WHERE round_id=?1) ORDER BY name COLLATE NOCASE`),
     q(`SELECT supplier_id, at, note FROM replies WHERE round_id=? ORDER BY at`),
@@ -315,11 +333,11 @@ async function adminApi(req, db, path) {
 
   switch (route) {
     case "GET rounds":
-      return json(await all(db.prepare(`SELECT r.id, r.title, r.created, r.closed,
+      return json(await all(db.prepare(`SELECT r.id, r.title, r.created, r.closed, r.day,
         (SELECT COUNT(DISTINCT supplier_id) FROM replies WHERE round_id=r.id) replied,
         (SELECT COUNT(DISTINCT medicine_id) FROM offers WHERE round_id=r.id) medicines,
         (SELECT COUNT(*) FROM orders WHERE round_id=r.id AND cancelled IS NULL) orders
-        FROM rounds r ORDER BY r.created DESC LIMIT 200`)));
+        FROM rounds r ORDER BY COALESCE(r.day, date(r.created/1000, 'unixepoch', '+7 hours')) DESC, r.created DESC LIMIT 200`)));
     case "POST rounds": {
       const b = await body(req);
       const r = await db.prepare(`INSERT INTO rounds(code,title,created) VALUES(?,?,?) RETURNING id`)
@@ -397,6 +415,11 @@ async function adminApi(req, db, path) {
       if (!Number.isFinite(from) || !Number.isFinite(to)) bad("Please check the dates.");
       return report(db, from, to);
     }
+    case "POST link": { // a new permanent link; the old one stops working at once
+      const link = linkCode();
+      await setSetting(db, "link", link).run();
+      return json({ link });
+    }
     case "PATCH settings": {
       const b = await body(req), writes = settingsWrites(db, b);
       if (b.new_password !== undefined) {
@@ -417,12 +440,13 @@ async function adminApi(req, db, path) {
 let ready;
 async function prepareDb(db) {
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
-  if (await db.prepare(`SELECT 1 x FROM settings WHERE key='schema' AND value='2'`).first()) return;
+  if (await db.prepare(`SELECT 1 x FROM settings WHERE key='schema' AND value='3'`).first()) return;
   for (const u of UPGRADES) {
     // New databases, and a second server starting at the same moment, already have the column.
     try { await db.prepare(u).run(); } catch (e) { if (!/duplicate column/i.test(String(e?.message))) throw e; }
   }
-  await setSetting(db, "schema", "2").run();
+  await db.prepare(`INSERT INTO settings(key,value) VALUES('link',?) ON CONFLICT(key) DO NOTHING`).bind(linkCode()).run();
+  await setSetting(db, "schema", "3").run();
 }
 const ensureSchema = (db) => (ready ||= prepareDb(db).catch((e) => { ready = null; throw e; }));
 
@@ -440,7 +464,7 @@ export async function handleApi(req, env, auth = cookieAuth) {
       const [s, inn] = await Promise.all([getSettings(db), auth(req, db)]);
       if (!s.pw) return json({ setup: true, lang: s.lang });
       if (!inn) return json({ login: true, lang: s.lang, name: s.name });
-      return json({ lang: s.lang, name: s.name, currency: s.currency, units: s.units });
+      return json({ link: s.link, lang: s.lang, name: s.name, currency: s.currency, units: s.units });
     }
     if (path === "setup" && req.method === "POST") {
       const b = await body(req);

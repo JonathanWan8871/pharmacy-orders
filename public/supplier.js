@@ -1,7 +1,10 @@
 import { h, busy, LOGO } from "./common.js";
 import { t, count, setLang, money, parsePrice, tooSmall, isRupiah } from "./i18n.js";
 import { parsePercent } from "./offers.js";
+import { dayOf, dayBefore } from "./day.js";
 import { nameKey, cleanName, searchNames } from "./names.js";
+
+let onReturn; // set while a permanent-link page is open
 
 // The supplier's list is kept on their own phone, so nothing is lost if they
 // close the page, and nobody else with the link can see their discounts.
@@ -12,9 +15,9 @@ export async function mountSupplier(root, { api, code }) {
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {} };
 
   const say = (...k) => h("div", null, h("div.bub", null, k));
-  const page = (title, sub, talk, foot, right) => {
+  const page = (title, sub, talk, foot, who) => {
     root.replaceChildren(h("div.chat", null,
-      h("header", null, h("div.brand", null, h("img", { src: LOGO, alt: title }), h("span.small", null, sub)), right), talk, foot || h("div")));
+      h("header", null, h("div.brand", null, h("img", { src: LOGO, alt: title }), h("b", null, sub)), who), talk, foot || h("div")));
   };
 
   page(t("Pharmacy"), "", h("div.talk", null, say(t("Opening…"))));
@@ -25,7 +28,26 @@ export async function mountSupplier(root, { api, code }) {
     return;
   }
   setLang(info.lang);
+  // what the supplier offers, as one comparable value
+  const value = (l) => (l.price != null ? `${l.price}/${l.unit}` : l.percent);
   document.title = t("Send your offers to {0}", info.pharmacy);
+  document.removeEventListener("visibilitychange", onReturn);
+  if (info.day) {
+    // The permanent link: every day starts empty. Anything typed yesterday but not sent yet is kept.
+    if (saved.day !== info.day) {
+      const keep = saved.day === dayBefore(info.day);
+      for (const k of Object.keys(saved.by)) {
+        const lines = keep ? saved.by[k].lines.filter((l) => l.sent !== value(l)).map(({ sent, ...l }) => l) : [];
+        saved.by[k] = { lines, removed: [], note: "", at: null };
+      }
+      saved.day = info.day; save();
+    }
+    // Suppliers may leave the page open for days: load the new day when they come back to it.
+    onReturn = () => {
+      if (!document.hidden && root.isConnected && dayOf() !== info.day && !root.querySelector("#med")?.value) mountSupplier(root, { api, code });
+    };
+    document.addEventListener("visibilitychange", onReturn);
+  }
   if (info.closed) {
     page(info.pharmacy, info.title, h("div.talk", null, say(t("This order is closed. Thank you for your help!"))));
     return;
@@ -33,16 +55,19 @@ export async function mountSupplier(root, { api, code }) {
 
   const me = () => info.suppliers.find((s) => s.id === saved.who);
   // lines: [{name, percent, sent}] or [{name, price, unit, sent}] - sent is what the pharmacy already has
-  const value = (l) => (l.price != null ? `${l.price}/${l.unit}` : l.percent);
   const label = (l) => (l.price != null ? `${money(l.price, info.currency)} / ${t(l.unit)}` : l.percent + "%");
   const mine = () => (saved.by[saved.who] ||= { lines: [], removed: [], note: "", at: null });
+
+  // Always at the top, so the supplier can see and change who they are.
+  const whoPicker = () => h("label.who-am-i", null, h("span", null, t("I am")), h("select", { id: "who", onchange: (e) => { saved.who = +e.target.value || null; save(); me() ? chat() : chooseWho(); } },
+    h("option", { value: "", selected: !me() }, t("Choose your name")), info.suppliers.map((s) => h("option", { value: s.id, selected: s.id === saved.who }, s.name))));
 
   function chooseWho() {
     page(info.pharmacy, info.title, h("div.talk", null,
       say(t("Hello! Please tap your name.")),
       h("div", null, h("div.names", null, info.suppliers.map((s) =>
         h("button", { onclick: () => { saved.who = s.id; save(); chat(); } }, s.name)))),
-      say(info.suppliers.length ? t("Not in the list? Please ask the pharmacy to add you.") : t("The pharmacy has not added any suppliers yet."))));
+      say(info.suppliers.length ? t("Not in the list? Please ask the pharmacy to add you.") : t("The pharmacy has not added any suppliers yet."))), null, whoPicker());
   }
 
   function chat() {
@@ -104,11 +129,12 @@ export async function mountSupplier(root, { api, code }) {
       const todo = s.lines.filter((l) => l.sent !== value(l));
       if (!todo.length && !s.removed.length) return void fail(t("Please add a medicine first."), name);
       const note = root.querySelector("#note")?.value.trim() || "";
-      await api("POST", "s/" + code, { supplier_id: saved.who, lines: todo.map(({ name, percent, price, unit }) => (price != null ? { name, price_cents: price, unit } : { name, percent })), removed: s.removed, note });
+      const res = await api("POST", "s/" + code, { day: info.day, supplier_id: saved.who, lines: todo.map(({ name, percent, price, unit }) => (price != null ? { name, price_cents: price, unit } : { name, percent })), removed: s.removed, note });
       for (const l of todo) l.sent = value(l);
       Object.assign(s, { removed: [], note: "", at: Date.now() });
       save(); draw();
       document.activeElement?.blur();
+      if (res.day !== info.day) { saved.day = res.day; save(); await mountSupplier(root, { api, code }); } // sent on a new day
     }
     const bubble = (l) => h("div.me", null, h(l.sent === value(l) ? "div.bub.offer.sent" : "div.bub.offer", null,
       h("span", null, l.name), h("mark", null, label(l)),
@@ -154,7 +180,7 @@ export async function mountSupplier(root, { api, code }) {
     page(info.pharmacy, info.title, talk,
       h("div.compose", null, h("div", null, sugg, err,
         h("div.add", null, h("label", null, t("Medicine"), name), h("div.give", null, h("div.seg", { role: "group", "aria-label": t("Discount or price") }, byPct, byPrice), valueBox, per), addBtn), sendBtn)),
-      h("button.link", { onclick: () => { saved.who = null; save(); chooseWho(); } }, t("Not {0}?", me().name)));
+      whoPicker());
     setMode(saved.mode === "price" ? "price" : "percent");
     draw();
   }

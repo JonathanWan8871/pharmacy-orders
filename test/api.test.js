@@ -5,6 +5,7 @@ import { handleApi } from "../src/worker.js";
 import { readFileSync } from "node:fs";
 import { DICT, parsePrice, fmtPrice } from "../public/i18n.js";
 import { parsePercent, rankOffers, lineTotal } from "../public/offers.js";
+import { dayOf, dayBefore, dayEnd } from "../public/day.js";
 import { searchNames, similarNames } from "../public/names.js";
 
 // Just enough of Cloudflare's D1 interface, on Node's built-in SQLite.
@@ -201,17 +202,73 @@ test("ordering decimals and prices", async () => {
   assert.equal((await call("GET", "rounds/" + id)).offers.find((o) => o.medicine_id === n["Piriton 4mg"]).price_cents, null);
 });
 
+test("one permanent link, a new order each day in Medan", async (t) => {
+  assert.equal(dayOf(Date.parse("2026-12-27T16:59:59Z")), "2026-12-27"); // 23:59 in Medan
+  assert.equal(dayOf(Date.parse("2026-12-27T17:00:00Z")), "2026-12-28");
+  assert.equal(dayBefore("2027-01-01"), "2026-12-31");
+  assert.equal(new Date(dayEnd("2026-12-27")).toISOString(), "2026-12-27T17:00:00.000Z");
+
+  const real = Date.now; let now = "";
+  t.after(() => { Date.now = real; });
+  const at = (iso) => { now = iso; Date.now = () => Date.parse(now); };
+  at("2030-03-01T10:00:00Z");
+  await call("POST", "login", { password: "long enough" }, { "cf-connecting-ip": "5.5.5.5" });
+  await call("PATCH", "settings", { lang: "id" });
+  const { link } = await call("GET", "state"), url = "s/" + link, sup = (await call("GET", "suppliers")).list;
+  const rounds = async () => (await call("GET", "rounds")).list.filter((r) => r.day);
+  const send = (i, day, percent) => call("POST", url, { supplier_id: sup[i].id, day, lines: [{ name: "Panadol 500mg", percent }] });
+
+  let page = await call("GET", url);
+  assert.deepEqual([page.title, page.day], ["Pesanan 1 Mar 2030", "2030-03-01"]);
+  assert.equal((await rounds()).length, 0, "opening the link creates nothing");
+  assert.equal((await call("POST", url, { supplier_id: sup[0].id, day: page.day, lines: [] })).status, 400);
+  assert.equal((await rounds()).length, 0);
+  await Promise.all([send(0, page.day, 10), send(1, page.day, 12)]); // both at once: still one order
+  assert.deepEqual((await rounds()).map((r) => [r.title, r.replied]), [["Pesanan 1 Mar 2030", 2]]);
+
+  at("2030-03-01T17:05:00Z"); // 00:05 on 2 March
+  assert.equal((await call("GET", url)).title, "Pesanan 2 Mar 2030");
+  assert.equal((await send(0, "2030-03-01", 11)).day, "2030-03-01"); // typed before midnight
+  assert.equal((await rounds()).length, 1);
+  assert.equal((await send(0, "2030-03-02", 15)).day, "2030-03-02");
+  assert.equal((await rounds()).length, 2);
+  at("2030-03-09T03:00:00Z");
+  assert.equal((await send(1, "2030-03-02", 9)).day, "2030-03-09"); // a page left open for a week
+  assert.deepEqual((await rounds()).map((r) => r.day), ["2030-03-09", "2030-03-02", "2030-03-01"]);
+
+  // closing a day stops that day only
+  await call("PATCH", "rounds/" + (await rounds())[0].id, { closed: true });
+  assert.equal((await call("GET", url)).closed, true);
+  assert.equal((await send(0, "2030-03-09", 1)).status, 409);
+  at("2030-03-10T03:00:00Z");
+  assert.equal((await call("GET", url)).closed, false);
+
+  // the dashboard never shows a day's own code, only the permanent link is given out
+  const code = (await call("GET", "rounds/" + (await rounds())[0].id)).round.code;
+  assert.equal((await call("GET", "s/" + code)).status, 404);
+  const next = (await call("POST", "link", {})).link;
+  assert.notEqual(next, link);
+  assert.equal((await call("GET", url)).status, 404);
+  assert.equal((await call("GET", "s/" + next)).status, 200);
+});
+
 test("a database from the first version keeps its data", async () => {
   const DB = fakeD1();
   await DB.batch([
     `CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
     `CREATE TABLE offers(round_id INTEGER NOT NULL, supplier_id INTEGER NOT NULL, medicine_id INTEGER NOT NULL, percent INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(round_id, supplier_id, medicine_id))`,
     `CREATE TABLE order_lines(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, medicine_id INTEGER NOT NULL, percent INTEGER NOT NULL, qty INTEGER NOT NULL, unit TEXT NOT NULL, price_cents INTEGER)`,
+    `CREATE TABLE rounds(id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, title TEXT NOT NULL, created INTEGER NOT NULL, closed INTEGER)`,
+    `INSERT INTO rounds VALUES(1,'abcdefghjk','Old',5,NULL)`, `INSERT INTO rounds VALUES(2,'abcdefghjm','Old',6,NULL)`,
+    `INSERT INTO settings VALUES('schema','2')`,
     `INSERT INTO offers VALUES(1,1,1,15,5)`, `INSERT INTO order_lines VALUES(1,1,1,15,2,'Box',1000)`].map((q) => DB.prepare(q)));
   for (const start of ["a", "b"]) { // two server starts
     const { handleApi: fresh } = await import("../src/worker.js?" + start);
     assert.equal((await fresh(new Request("https://x.test/api/state"), { DB })).status, 200);
   }
+  const { handleApi: again } = await import("../src/worker.js?b");
+  assert.equal((await again(new Request("https://x.test/api/s/abcdefghjk"), { DB })).status, 200, "links already sent still work");
+  assert.match((await DB.prepare(`SELECT value FROM settings WHERE key='link'`).first()).value, /^[a-z0-9]{10}$/);
   await DB.prepare(`INSERT INTO offers VALUES(1,2,1,12.5,6,NULL,NULL)`).run();
   assert.deepEqual((await DB.prepare(`SELECT percent, price_cents FROM offers ORDER BY at`).all()).results, [{ percent: 15, price_cents: null }, { percent: 12.5, price_cents: null }]);
   assert.equal((await DB.prepare(`SELECT net FROM order_lines`).first()).net, 0);

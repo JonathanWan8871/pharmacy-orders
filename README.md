@@ -13,9 +13,9 @@ Or from a computer with Node.js 22: `npm install`, then `npx wrangler login`, th
 
 ## Daily use
 
-1. **Orders > Start a new order.**
-2. Send the photos in WhatsApp as usual, then **Send link on WhatsApp**.
-3. When suppliers reply, their discounts appear under **Best discounts**. Answer any "Please check" question about names.
+1. Send the permanent link (**Orders**, top of the page) to all suppliers once.
+2. Each day, send the photos in WhatsApp as usual. Suppliers open the same link; that day's order appears by itself when the first one replies. A new day starts at midnight in Medan (WIB).
+3. Answer any "Please check" question about names, and choose a supplier where a medicine got both a discount and a price.
 4. Put how many you need, tap **Send order to ...**, then **Copy message** and paste it in WhatsApp.
 
 ## Good to know
@@ -26,7 +26,7 @@ Or from a computer with Node.js 22: `npm install`, then `npx wrangler login`, th
 - With `Rp` as the currency sign, `12.500` means twelve thousand five hundred.
 - The price is optional. Reports only include money for items with a price. It is the normal price for one box/strip/bottle, before discount, and is remembered for next time.
 - If two suppliers give the same discount, the one who replied first is shown. Tap **Others** to choose someone else.
-- Anyone with an order's link can pick any supplier name, but cannot see anyone's discounts. Each order has its own link; close the order to switch the link off.
+- Anyone with an order's link can pick any supplier name, but cannot see anyone's discounts. The link stays valid until you use **Orders > More options > Change the link**.
 - Forgotten password: in Cloudflare, open the D1 database console, run `DELETE FROM settings WHERE key='pw'`, then open the site and set a new one. No records are lost.
 - Backup: `npx wrangler d1 export pharmacy-orders --remote --output backup.sql`
 

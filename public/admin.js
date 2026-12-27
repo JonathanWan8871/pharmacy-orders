@@ -2,6 +2,7 @@ import { h, toast, copyText, busy, LOGO } from "./common.js";
 import { searchNames, similarNames } from "./names.js";
 import { t, count, units, fmtDate, fmtPrice, money as fmtMoney, parsePrice, locale, setLang, LANGS } from "./i18n.js";
 import { isPrice, rankOffers, lineTotal as net } from "./offers.js";
+import { dayOf } from "./day.js";
 import { STARTER } from "./starter.js";
 import { reportsPage } from "./reports.js";
 
@@ -95,19 +96,45 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
   const go = (hash) => (location.hash === "#" + hash ? route() : (location.hash = hash));
 
   // ---------- orders list ----------
+  const dailyText = () => t("Hello, please save this link. Every time we send a photo of the medicines we need, open it to tell us which ones you have and your discount or price. The link is always the same:\n{0}", `${base}/s/${cfg.link}`);
+  function shareButtons(text, code) {
+    const copy = h("button.grow", { onclick: async () => toast((await copyText(text)) ? t("Copied. Now paste it in WhatsApp.") : `${base}/s/${code}`) }, t("Copy the link"));
+    return h("div.row", null, h("a.btn.main.grow", { href: "https://wa.me/?text=" + encodeURIComponent(text), target: "_blank", rel: "noopener" }, t("Send link on WhatsApp")), copy,
+      onLink && h("button.grow", { onclick: () => onLink(code) }, t("See what the supplier sees")));
+  }
+
   async function ordersPage(el) {
-    const rounds = await api("GET", "rounds");
-    const add = h("button.main.wide", { style: "min-height:72px;font-size:23px", onclick: () => busy(add, async () => {
-      const { id } = await api("POST", "rounds", { title: t("Order {0}", fmtDate(Date.now())) });
-      go("order-" + id);
-    }) }, t("Start a new order"));
-    el.replaceChildren(h("h1", null, t("Orders")), add,
-      rounds.length ? h("div.list", null, rounds.map((r) => h("a.item", { href: "#order-" + r.id },
-        h("div", null, h("h3", null, r.title),
+    let rounds = await api("GET", "rounds"), alive = true;
+    const list = h("div.stack");
+    const draw = () => list.replaceChildren(...[
+      !rounds.some((r) => r.day === dayOf()) && h("p.card", null, t("Today's order will appear here when the first supplier replies.")),
+      rounds.length > 0 && h("div.list", null, rounds.map((r) => h("a.item", { href: "#order-" + r.id },
+        h("div", null, h("h3", null, r.title, r.day === dayOf() && [" ", h("mark", null, t("Today"))]),
           h("p.hint", null, r.replied ? t("{0} replied, {1}", count(r.replied, "supplier"), count(r.medicines, "medicine")) : t("No replies yet"),
             r.orders > 0 && t(", {0} sent", count(r.orders, "order")))),
-        h("div.row", null, h(r.closed ? "span.pill" : "span.pill.on", null, r.closed ? t("Closed") : t("Open")), h("span.arrow", { "aria-hidden": "true" }, "›")))))
-        : h("p.hint", null, t("Tap the button above to get a link you can send to your suppliers.")));
+        h("div.row", null, h(r.closed ? "span.pill" : "span.pill.on", null, r.closed ? t("Closed") : t("Open")), h("span.arrow", { "aria-hidden": "true" }, "›")))))].filter(Boolean));
+    const timer = setInterval(async () => {
+      if (!alive || document.hidden) return;
+      try { const next = await api("GET", "rounds"); if (alive && JSON.stringify(next) !== JSON.stringify(rounds)) { rounds = next; draw(); } } catch {}
+    }, 15000);
+    stopPage = () => { alive = false; clearInterval(timer); };
+
+    const change = h("button", { onclick: async () => {
+      if (await confirmBox(t("Change the link?"), t("The old link stops working straight away. You will need to send the new link to all your suppliers."), t("Yes, change it")))
+        busy(change, async () => { cfg.link = (await api("POST", "link", {})).link; toast(t("The link was changed. Send the new one to your suppliers.")); route(); });
+    } }, t("Change the link"));
+    const extra = h("button", { onclick: () => busy(extra, async () => {
+      const { id } = await api("POST", "rounds", { title: t("Extra order {0}", fmtDate(Date.now())) });
+      go("order-" + id);
+    }) }, t("Start an extra order with its own link"));
+    const linkParts = [h("p", null, t("Send this link once. Suppliers use the same link every day, and each day gets its own order.")),
+      shareButtons(dailyText(), cfg.link), h("details", null, h("summary", null, t("More options")), h("div.row", null, change, extra))];
+    draw();
+    el.replaceChildren(h("h1", null, t("Orders")),
+      // The link is only sent once, so it folds away when daily orders are coming in.
+      rounds.some((r) => r.day) ? h("details", null, h("summary", null, t("Your supplier link")), h("section.stack.card", null, linkParts))
+        : h("section.stack.card", null, h("h2", null, t("Your supplier link")), linkParts),
+      list);
   }
 
   // ---------- one order: link, best offers, sending ----------
@@ -191,15 +218,11 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
 
     // step 1
     function linkCard() {
-      const link = `${base}/s/${data.round.code}`;
-      const text = t("Hello, please look at the photo of the medicines we need. Tap this link to tell us which ones you have and your discount or price:\n{0}", link);
+      const daily = !!data.round.day, code = daily ? cfg.link : data.round.code;
+      const text = daily ? dailyText() : t("Hello, please look at the photo of the medicines we need. Tap this link to tell us which ones you have and your discount or price:\n{0}", `${base}/s/${code}`);
       const replied = new Map(data.replies.map((r) => [r.supplier_id, r]));
-      const copy = h("button.grow", { onclick: async () => toast((await copyText(text)) ? t("Copied. Now paste it in WhatsApp.") : link) }, t("Copy the link"));
       const notes = data.replies.filter((r) => r.note);
-      const send = !data.round.closed && [h("p", null, t("Send your photos in WhatsApp as usual, then send this link.")),
-        h("div.row", null,
-          h("a.btn.main.grow", { href: "https://wa.me/?text=" + encodeURIComponent(text), target: "_blank", rel: "noopener" }, t("Send link on WhatsApp")), copy,
-          onLink && h("button.grow", { onclick: () => onLink(data.round.code) }, t("See what the supplier sees")))];
+      const send = !data.round.closed && [!daily && h("p", null, t("Send your photos in WhatsApp as usual, then send this link.")), shareButtons(text, code)];
       // Once replies are in, the link moves out of the way so the discounts are near the top.
       const folded = send && replied.size > 0;
       return h("section.stack", null, h("h2", null, data.round.closed || folded ? t("Supplier replies") : t("Send the link to your suppliers")),
@@ -331,7 +354,7 @@ export async function mountAdmin(root, { api, base, demo = false, onLink }) {
       const cards = [...groups].sort((a, b) => b[1].length - a[1].length || sup(a[0]).name.localeCompare(sup(b[0]).name));
       const tab = (v, label) => h("button", { "aria-pressed": String(view === v), onclick: () => { view = v; draw(); } }, label);
       const close = h("button", { onclick: async () => {
-        if (!data.round.closed && !(await confirmBox(t("Close this order?"), t("Suppliers can no longer send offers with this link. You can open it again later."), t("Yes, close it")))) return;
+        if (!data.round.closed && !(await confirmBox(t("Close this order?"), t(data.round.day ? "Suppliers can no longer send offers for this day. The link works again for the next day." : "Suppliers can no longer send offers with this link. You can open it again later."), t("Yes, close it")))) return;
         busy(close, async () => { await api("PATCH", "rounds/" + id, { closed: !data.round.closed }); await reload(); });
       } }, data.round.closed ? t("Open this order again") : t("Close this order"));
       el.replaceChildren(...[
